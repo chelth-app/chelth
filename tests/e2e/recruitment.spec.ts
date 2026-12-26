@@ -7,6 +7,7 @@ import {
   expectNoPageOverflow,
   openWorkspaceSection,
   qaScreenshot,
+  requireRecruitmentIntake,
   uniqueEmail,
 } from "./support";
 
@@ -17,7 +18,8 @@ import {
  * which issues the EXISTING worker invitation.
  *
  * Needs the local intake principal in the server env
- * (npm run dev:recruitment-intake); skipped otherwise.
+ * (npm run dev:recruitment-intake). A local run without it skips;
+ * certification (CI, RECRUITMENT_E2E_REQUIRED=1) fails instead.
  */
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag22aa"];
 const PRIVACY =
@@ -33,10 +35,8 @@ async function expectAccessible(page: Page) {
 }
 
 test.describe("recruitment", () => {
-  test.skip(
-    !process.env.RECRUITMENT_INTAKE_EMAIL,
-    "the recruitment intake principal is not configured for this server",
-  );
+  // Skips locally without the intake principal; fails in certification (C1).
+  requireRecruitmentIntake();
   test.setTimeout(240_000);
 
   test("an agency publishes an opening, an applicant applies, the recruiter hires", async ({

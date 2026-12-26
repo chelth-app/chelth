@@ -1,6 +1,7 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { uniqueEmail, waitForEmailLink } from "../support/mailpit";
+import { recruitmentIntakeGate } from "../support/recruitment-intake-gate";
 import { generateTotp } from "../support/totp";
 
 export const PASSWORD = "E2e-Test-Passw0rd-1";
@@ -135,6 +136,23 @@ export async function expectNoPageOverflow(page: Page): Promise<void> {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow, `page-level horizontal overflow on ${page.url()}`).toBeLessThanOrEqual(0);
+}
+
+/**
+ * Call first inside a recruitment describe block (P0-E9-4A.3-C1). Runs the
+ * block when the intake principal is configured. Without it, a local run
+ * skips as before, but certification (CI, or RECRUITMENT_E2E_REQUIRED=1)
+ * FAILS: the hook is registered before any other hook in the block, so no
+ * setup runs and every test in the block is reported as failed or not run.
+ */
+export function requireRecruitmentIntake(): void {
+  const gate = recruitmentIntakeGate(process.env);
+  if (gate.mode === "skip") test.skip(true, gate.reason);
+  if (gate.mode === "fail") {
+    test.beforeAll(() => {
+      throw new Error(gate.reason);
+    });
+  }
 }
 
 /** Visual QA capture, only when QA_SCREENSHOTS_DIR is set (never in CI by default). */

@@ -9,6 +9,7 @@ import {
   expectNoPageOverflow,
   openWorkspaceSection,
   qaScreenshot,
+  requireRecruitmentIntake,
   signIn,
   signUpAndConfirmInvitee,
   uniqueEmail,
@@ -27,8 +28,9 @@ import {
  * then deletion) and a withdrawn one. The hired application is never
  * withdrawn or deleted.
  *
- * Needs the local intake principal in the server env; skipped otherwise. A
- * skipped run does NOT certify recruitment.
+ * Needs the local intake principal in the server env. A local run without it
+ * skips; certification (CI, RECRUITMENT_E2E_REQUIRED=1) fails instead, and
+ * scripts/check-e2e-certification.mjs rejects any skipped recruitment test.
  */
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag22aa"];
 const AFTER_ACTION = { timeout: 20_000 };
@@ -80,10 +82,8 @@ async function startApplication(applicant: Page, path: string, first: string, em
 }
 
 test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
-  test.skip(
-    !process.env.RECRUITMENT_INTAKE_EMAIL,
-    "the recruitment intake principal is not configured for this server",
-  );
+  // Skips locally without the intake principal; fails in certification (C1).
+  requireRecruitmentIntake();
   test.setTimeout(420_000);
 
   let world: StaffingWorld;

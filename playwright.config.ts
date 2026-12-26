@@ -16,7 +16,15 @@ export default defineConfig({
   workers: process.env.CI ? undefined : 4,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  // CI also writes a JSON report: scripts/check-e2e-certification.mjs reads it
+  // and fails the job on any recruitment skip or test that did not run.
+  reporter: process.env.CI
+    ? [
+        ["github"],
+        ["html", { open: "never" }],
+        ["json", { outputFile: "test-results/e2e-certification.json" }],
+      ]
+    : "list",
   use: {
     baseURL,
     trace: "retain-on-failure",
