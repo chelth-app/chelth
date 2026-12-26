@@ -5680,6 +5680,926 @@ export type Database = {
           },
         ]
       }
+      recruitment_application_documents: {
+        Row: {
+          application_id: string
+          category: Database["public"]["Enums"]["recruitment_document_category"]
+          created_at: string
+          declared_size_bytes: number
+          deleted_at: string | null
+          display_name: string
+          id: string
+          mime_type: string
+          organisation_id: string
+          sha256: string | null
+          status: Database["public"]["Enums"]["document_status"]
+          status_changed_at: string
+          status_reason: string | null
+          storage_path: string | null
+        }
+        Insert: {
+          application_id: string
+          category: Database["public"]["Enums"]["recruitment_document_category"]
+          created_at?: string
+          declared_size_bytes: number
+          deleted_at?: string | null
+          display_name: string
+          id?: string
+          mime_type: string
+          organisation_id: string
+          sha256?: string | null
+          status?: Database["public"]["Enums"]["document_status"]
+          status_changed_at?: string
+          status_reason?: string | null
+          storage_path?: string | null
+        }
+        Update: {
+          application_id?: string
+          category?: Database["public"]["Enums"]["recruitment_document_category"]
+          created_at?: string
+          declared_size_bytes?: number
+          deleted_at?: string | null
+          display_name?: string
+          id?: string
+          mime_type?: string
+          organisation_id?: string
+          sha256?: string | null
+          status?: Database["public"]["Enums"]["document_status"]
+          status_changed_at?: string
+          status_reason?: string | null
+          storage_path?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_application_docum_application_id_organisation__fkey"
+            columns: ["application_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_applications"
+            referencedColumns: ["id", "organisation_id"]
+          },
+        ]
+      }
+      recruitment_application_events: {
+        Row: {
+          actor_profile_id: string | null
+          application_id: string
+          event: string
+          from_status:
+            | Database["public"]["Enums"]["recruitment_application_status"]
+            | null
+          id: string
+          occurred_at: string
+          organisation_id: string
+          reason: string | null
+          to_status:
+            | Database["public"]["Enums"]["recruitment_application_status"]
+            | null
+        }
+        Insert: {
+          actor_profile_id?: string | null
+          application_id: string
+          event: string
+          from_status?:
+            | Database["public"]["Enums"]["recruitment_application_status"]
+            | null
+          id?: string
+          occurred_at?: string
+          organisation_id: string
+          reason?: string | null
+          to_status?:
+            | Database["public"]["Enums"]["recruitment_application_status"]
+            | null
+        }
+        Update: {
+          actor_profile_id?: string | null
+          application_id?: string
+          event?: string
+          from_status?:
+            | Database["public"]["Enums"]["recruitment_application_status"]
+            | null
+          id?: string
+          occurred_at?: string
+          organisation_id?: string
+          reason?: string | null
+          to_status?:
+            | Database["public"]["Enums"]["recruitment_application_status"]
+            | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_application_event_application_id_organisation__fkey"
+            columns: ["application_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_applications"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_application_events_actor_profile_id_fkey"
+            columns: ["actor_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_applications: {
+        Row: {
+          anonymised_at: string | null
+          answers: Json
+          assigned_recruiter_profile_id: string | null
+          care_settings: string[]
+          city: string | null
+          consent_version: number | null
+          consented_at: string | null
+          converted_at: string | null
+          converted_by_profile_id: string | null
+          converted_invite_id: string | null
+          converted_worker_id: string | null
+          country: string | null
+          created_at: string
+          declared_credentials: Json
+          discipline_key: string | null
+          draft_expires_at: string | null
+          earliest_start_date: string | null
+          education: Json
+          email: string
+          email_verified_at: string | null
+          employment_history: Json
+          employment_types: Database["public"]["Enums"]["recruitment_employment_type"][]
+          first_name: string
+          form_version_id: string
+          id: string
+          job_opening_id: string | null
+          last_activity_at: string
+          last_name: string
+          legal_hold: boolean
+          organisation_id: string
+          organisation_type: Database["public"]["Enums"]["organisation_type"]
+          other_role: string | null
+          phone: string | null
+          postal_code: string | null
+          preferred_days: string[]
+          preferred_locations: string | null
+          preferred_name: string | null
+          privacy_notice_version: number | null
+          professional_references: Json
+          professional_summary: string | null
+          reference: string
+          region: string | null
+          shift_times: string[]
+          specialties: string[]
+          status: Database["public"]["Enums"]["recruitment_application_status"]
+          status_changed_at: string
+          submission_key: string | null
+          submitted_at: string | null
+          travel_radius: number | null
+          travel_radius_unit: string | null
+          updated_at: string
+          weekend_availability: boolean | null
+          worker_details_confirmed_at: string | null
+          years_experience: number | null
+        }
+        Insert: {
+          anonymised_at?: string | null
+          answers?: Json
+          assigned_recruiter_profile_id?: string | null
+          care_settings?: string[]
+          city?: string | null
+          consent_version?: number | null
+          consented_at?: string | null
+          converted_at?: string | null
+          converted_by_profile_id?: string | null
+          converted_invite_id?: string | null
+          converted_worker_id?: string | null
+          country?: string | null
+          created_at?: string
+          declared_credentials?: Json
+          discipline_key?: string | null
+          draft_expires_at?: string | null
+          earliest_start_date?: string | null
+          education?: Json
+          email: string
+          email_verified_at?: string | null
+          employment_history?: Json
+          employment_types?: Database["public"]["Enums"]["recruitment_employment_type"][]
+          first_name: string
+          form_version_id: string
+          id?: string
+          job_opening_id?: string | null
+          last_activity_at?: string
+          last_name: string
+          legal_hold?: boolean
+          organisation_id: string
+          organisation_type?: Database["public"]["Enums"]["organisation_type"]
+          other_role?: string | null
+          phone?: string | null
+          postal_code?: string | null
+          preferred_days?: string[]
+          preferred_locations?: string | null
+          preferred_name?: string | null
+          privacy_notice_version?: number | null
+          professional_references?: Json
+          professional_summary?: string | null
+          reference: string
+          region?: string | null
+          shift_times?: string[]
+          specialties?: string[]
+          status?: Database["public"]["Enums"]["recruitment_application_status"]
+          status_changed_at?: string
+          submission_key?: string | null
+          submitted_at?: string | null
+          travel_radius?: number | null
+          travel_radius_unit?: string | null
+          updated_at?: string
+          weekend_availability?: boolean | null
+          worker_details_confirmed_at?: string | null
+          years_experience?: number | null
+        }
+        Update: {
+          anonymised_at?: string | null
+          answers?: Json
+          assigned_recruiter_profile_id?: string | null
+          care_settings?: string[]
+          city?: string | null
+          consent_version?: number | null
+          consented_at?: string | null
+          converted_at?: string | null
+          converted_by_profile_id?: string | null
+          converted_invite_id?: string | null
+          converted_worker_id?: string | null
+          country?: string | null
+          created_at?: string
+          declared_credentials?: Json
+          discipline_key?: string | null
+          draft_expires_at?: string | null
+          earliest_start_date?: string | null
+          education?: Json
+          email?: string
+          email_verified_at?: string | null
+          employment_history?: Json
+          employment_types?: Database["public"]["Enums"]["recruitment_employment_type"][]
+          first_name?: string
+          form_version_id?: string
+          id?: string
+          job_opening_id?: string | null
+          last_activity_at?: string
+          last_name?: string
+          legal_hold?: boolean
+          organisation_id?: string
+          organisation_type?: Database["public"]["Enums"]["organisation_type"]
+          other_role?: string | null
+          phone?: string | null
+          postal_code?: string | null
+          preferred_days?: string[]
+          preferred_locations?: string | null
+          preferred_name?: string | null
+          privacy_notice_version?: number | null
+          professional_references?: Json
+          professional_summary?: string | null
+          reference?: string
+          region?: string | null
+          shift_times?: string[]
+          specialties?: string[]
+          status?: Database["public"]["Enums"]["recruitment_application_status"]
+          status_changed_at?: string
+          submission_key?: string | null
+          submitted_at?: string | null
+          travel_radius?: number | null
+          travel_radius_unit?: string | null
+          updated_at?: string
+          weekend_availability?: boolean | null
+          worker_details_confirmed_at?: string | null
+          years_experience?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_applications_assigned_recruiter_profile_id_fkey"
+            columns: ["assigned_recruiter_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_converted_by_profile_id_fkey"
+            columns: ["converted_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_converted_invite_id_fkey"
+            columns: ["converted_invite_id"]
+            isOneToOne: false
+            referencedRelation: "organisation_invites"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_converted_worker_id_organisation__fkey"
+            columns: ["converted_worker_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "agency_workers"
+            referencedColumns: ["id", "agency_organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_discipline_key_fkey"
+            columns: ["discipline_key"]
+            isOneToOne: false
+            referencedRelation: "disciplines"
+            referencedColumns: ["key"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_form_version_id_organisation_id_fkey"
+            columns: ["form_version_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_form_versions"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_job_opening_id_organisation_id_fkey"
+            columns: ["job_opening_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_job_openings"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_applications_organisation_id_organisation_type_fkey"
+            columns: ["organisation_id", "organisation_type"]
+            isOneToOne: false
+            referencedRelation: "organisations"
+            referencedColumns: ["id", "type"]
+          },
+        ]
+      }
+      recruitment_form_versions: {
+        Row: {
+          created_at: string
+          created_by_profile_id: string | null
+          definition: Json
+          id: string
+          organisation_id: string
+          version: number
+        }
+        Insert: {
+          created_at?: string
+          created_by_profile_id?: string | null
+          definition: Json
+          id?: string
+          organisation_id: string
+          version: number
+        }
+        Update: {
+          created_at?: string
+          created_by_profile_id?: string | null
+          definition?: Json
+          id?: string
+          organisation_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_form_versions_created_by_profile_id_fkey"
+            columns: ["created_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_form_versions_organisation_id_fkey"
+            columns: ["organisation_id"]
+            isOneToOne: false
+            referencedRelation: "organisations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_interviews: {
+        Row: {
+          application_id: string
+          created_at: string
+          created_by_profile_id: string | null
+          duration_minutes: number
+          id: string
+          internal_notes: string | null
+          interviewer_profile_id: string | null
+          location: string | null
+          meeting_url: string | null
+          method: Database["public"]["Enums"]["recruitment_interview_method"]
+          organisation_id: string
+          outcome: string | null
+          outcome_notes: string | null
+          schedule_version: number
+          starts_at: string
+          status: Database["public"]["Enums"]["recruitment_interview_status"]
+          timezone: string
+          updated_at: string
+        }
+        Insert: {
+          application_id: string
+          created_at?: string
+          created_by_profile_id?: string | null
+          duration_minutes?: number
+          id?: string
+          internal_notes?: string | null
+          interviewer_profile_id?: string | null
+          location?: string | null
+          meeting_url?: string | null
+          method: Database["public"]["Enums"]["recruitment_interview_method"]
+          organisation_id: string
+          outcome?: string | null
+          outcome_notes?: string | null
+          schedule_version?: number
+          starts_at: string
+          status?: Database["public"]["Enums"]["recruitment_interview_status"]
+          timezone: string
+          updated_at?: string
+        }
+        Update: {
+          application_id?: string
+          created_at?: string
+          created_by_profile_id?: string | null
+          duration_minutes?: number
+          id?: string
+          internal_notes?: string | null
+          interviewer_profile_id?: string | null
+          location?: string | null
+          meeting_url?: string | null
+          method?: Database["public"]["Enums"]["recruitment_interview_method"]
+          organisation_id?: string
+          outcome?: string | null
+          outcome_notes?: string | null
+          schedule_version?: number
+          starts_at?: string
+          status?: Database["public"]["Enums"]["recruitment_interview_status"]
+          timezone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_interviews_application_id_organisation_id_fkey"
+            columns: ["application_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_applications"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_interviews_created_by_profile_id_fkey"
+            columns: ["created_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_interviews_interviewer_profile_id_fkey"
+            columns: ["interviewer_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_job_openings: {
+        Row: {
+          archived_at: string | null
+          closed_at: string | null
+          closes_on: string | null
+          compensation_currency: string | null
+          compensation_max: number | null
+          compensation_min: number | null
+          compensation_period: string | null
+          created_at: string
+          created_by_profile_id: string | null
+          description: string | null
+          discipline_key: string | null
+          employment_types: Database["public"]["Enums"]["recruitment_employment_type"][]
+          id: string
+          locations: string | null
+          organisation_id: string
+          published_at: string | null
+          qualifications: string | null
+          required_experience: string | null
+          shift_preferences: string[]
+          slug: string
+          status: Database["public"]["Enums"]["recruitment_job_status"]
+          title: string
+          updated_at: string
+          updated_by_profile_id: string | null
+        }
+        Insert: {
+          archived_at?: string | null
+          closed_at?: string | null
+          closes_on?: string | null
+          compensation_currency?: string | null
+          compensation_max?: number | null
+          compensation_min?: number | null
+          compensation_period?: string | null
+          created_at?: string
+          created_by_profile_id?: string | null
+          description?: string | null
+          discipline_key?: string | null
+          employment_types?: Database["public"]["Enums"]["recruitment_employment_type"][]
+          id?: string
+          locations?: string | null
+          organisation_id: string
+          published_at?: string | null
+          qualifications?: string | null
+          required_experience?: string | null
+          shift_preferences?: string[]
+          slug: string
+          status?: Database["public"]["Enums"]["recruitment_job_status"]
+          title: string
+          updated_at?: string
+          updated_by_profile_id?: string | null
+        }
+        Update: {
+          archived_at?: string | null
+          closed_at?: string | null
+          closes_on?: string | null
+          compensation_currency?: string | null
+          compensation_max?: number | null
+          compensation_min?: number | null
+          compensation_period?: string | null
+          created_at?: string
+          created_by_profile_id?: string | null
+          description?: string | null
+          discipline_key?: string | null
+          employment_types?: Database["public"]["Enums"]["recruitment_employment_type"][]
+          id?: string
+          locations?: string | null
+          organisation_id?: string
+          published_at?: string | null
+          qualifications?: string | null
+          required_experience?: string | null
+          shift_preferences?: string[]
+          slug?: string
+          status?: Database["public"]["Enums"]["recruitment_job_status"]
+          title?: string
+          updated_at?: string
+          updated_by_profile_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_job_openings_compensation_currency_fkey"
+            columns: ["compensation_currency"]
+            isOneToOne: false
+            referencedRelation: "currencies"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "recruitment_job_openings_created_by_profile_id_fkey"
+            columns: ["created_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_job_openings_discipline_key_fkey"
+            columns: ["discipline_key"]
+            isOneToOne: false
+            referencedRelation: "disciplines"
+            referencedColumns: ["key"]
+          },
+          {
+            foreignKeyName: "recruitment_job_openings_organisation_id_fkey"
+            columns: ["organisation_id"]
+            isOneToOne: false
+            referencedRelation: "organisations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_job_openings_updated_by_profile_id_fkey"
+            columns: ["updated_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_notes: {
+        Row: {
+          application_id: string
+          author_profile_id: string | null
+          body: string
+          created_at: string
+          id: string
+          organisation_id: string
+        }
+        Insert: {
+          application_id: string
+          author_profile_id?: string | null
+          body: string
+          created_at?: string
+          id?: string
+          organisation_id: string
+        }
+        Update: {
+          application_id?: string
+          author_profile_id?: string | null
+          body?: string
+          created_at?: string
+          id?: string
+          organisation_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_notes_application_id_organisation_id_fkey"
+            columns: ["application_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_applications"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_notes_author_profile_id_fkey"
+            columns: ["author_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_offers: {
+        Row: {
+          application_id: string
+          conditions: string | null
+          created_at: string
+          created_by_profile_id: string | null
+          decided_at: string | null
+          discipline_key: string | null
+          employment_type:
+            | Database["public"]["Enums"]["recruitment_employment_type"]
+            | null
+          expected_start_date: string | null
+          id: string
+          internal_notes: string | null
+          organisation_id: string
+          status: Database["public"]["Enums"]["recruitment_offer_status"]
+          updated_at: string
+        }
+        Insert: {
+          application_id: string
+          conditions?: string | null
+          created_at?: string
+          created_by_profile_id?: string | null
+          decided_at?: string | null
+          discipline_key?: string | null
+          employment_type?:
+            | Database["public"]["Enums"]["recruitment_employment_type"]
+            | null
+          expected_start_date?: string | null
+          id?: string
+          internal_notes?: string | null
+          organisation_id: string
+          status?: Database["public"]["Enums"]["recruitment_offer_status"]
+          updated_at?: string
+        }
+        Update: {
+          application_id?: string
+          conditions?: string | null
+          created_at?: string
+          created_by_profile_id?: string | null
+          decided_at?: string | null
+          discipline_key?: string | null
+          employment_type?:
+            | Database["public"]["Enums"]["recruitment_employment_type"]
+            | null
+          expected_start_date?: string | null
+          id?: string
+          internal_notes?: string | null
+          organisation_id?: string
+          status?: Database["public"]["Enums"]["recruitment_offer_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_offers_application_id_organisation_id_fkey"
+            columns: ["application_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_applications"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_offers_created_by_profile_id_fkey"
+            columns: ["created_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_offers_discipline_key_fkey"
+            columns: ["discipline_key"]
+            isOneToOne: false
+            referencedRelation: "disciplines"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
+      recruitment_onboarding_transfers: {
+        Row: {
+          application_id: string
+          created_at: string
+          credential_document_id: string | null
+          credential_id: string | null
+          declared_index: number | null
+          id: string
+          kind: string
+          organisation_id: string
+          profile_id: string
+          source_document_id: string | null
+        }
+        Insert: {
+          application_id: string
+          created_at?: string
+          credential_document_id?: string | null
+          credential_id?: string | null
+          declared_index?: number | null
+          id?: string
+          kind: string
+          organisation_id: string
+          profile_id: string
+          source_document_id?: string | null
+        }
+        Update: {
+          application_id?: string
+          created_at?: string
+          credential_document_id?: string | null
+          credential_id?: string | null
+          declared_index?: number | null
+          id?: string
+          kind?: string
+          organisation_id?: string
+          profile_id?: string
+          source_document_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_onboarding_transf_application_id_organisation__fkey"
+            columns: ["application_id", "organisation_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_applications"
+            referencedColumns: ["id", "organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_onboarding_transfers_credential_document_id_fkey"
+            columns: ["credential_document_id"]
+            isOneToOne: false
+            referencedRelation: "credential_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_onboarding_transfers_credential_id_fkey"
+            columns: ["credential_id"]
+            isOneToOne: false
+            referencedRelation: "credentials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_onboarding_transfers_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_onboarding_transfers_source_document_id_fkey"
+            columns: ["source_document_id"]
+            isOneToOne: false
+            referencedRelation: "recruitment_application_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_page_logos: {
+        Row: {
+          content: string
+          height: number
+          organisation_id: string
+          sha256: string
+          updated_at: string
+          updated_by_profile_id: string | null
+          width: number
+        }
+        Insert: {
+          content: string
+          height: number
+          organisation_id: string
+          sha256: string
+          updated_at?: string
+          updated_by_profile_id?: string | null
+          width: number
+        }
+        Update: {
+          content?: string
+          height?: number
+          organisation_id?: string
+          sha256?: string
+          updated_at?: string
+          updated_by_profile_id?: string | null
+          width?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_page_logos_organisation_id_fkey"
+            columns: ["organisation_id"]
+            isOneToOne: true
+            referencedRelation: "recruitment_pages"
+            referencedColumns: ["organisation_id"]
+          },
+          {
+            foreignKeyName: "recruitment_page_logos_updated_by_profile_id_fkey"
+            columns: ["updated_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recruitment_pages: {
+        Row: {
+          accent_color: string | null
+          contact_email: string | null
+          contact_phone: string | null
+          created_at: string
+          headline: string | null
+          introduction: string | null
+          is_published: boolean
+          organisation_id: string
+          organisation_type: Database["public"]["Enums"]["organisation_type"]
+          privacy_notice: string | null
+          privacy_notice_version: number
+          public_slug: string
+          published_at: string | null
+          published_by_profile_id: string | null
+          retention_draft_days: number
+          retention_unsuccessful_days: number
+          show_contact: boolean
+          updated_at: string
+          updated_by_profile_id: string | null
+        }
+        Insert: {
+          accent_color?: string | null
+          contact_email?: string | null
+          contact_phone?: string | null
+          created_at?: string
+          headline?: string | null
+          introduction?: string | null
+          is_published?: boolean
+          organisation_id: string
+          organisation_type?: Database["public"]["Enums"]["organisation_type"]
+          privacy_notice?: string | null
+          privacy_notice_version?: number
+          public_slug: string
+          published_at?: string | null
+          published_by_profile_id?: string | null
+          retention_draft_days?: number
+          retention_unsuccessful_days?: number
+          show_contact?: boolean
+          updated_at?: string
+          updated_by_profile_id?: string | null
+        }
+        Update: {
+          accent_color?: string | null
+          contact_email?: string | null
+          contact_phone?: string | null
+          created_at?: string
+          headline?: string | null
+          introduction?: string | null
+          is_published?: boolean
+          organisation_id?: string
+          organisation_type?: Database["public"]["Enums"]["organisation_type"]
+          privacy_notice?: string | null
+          privacy_notice_version?: number
+          public_slug?: string
+          published_at?: string | null
+          published_by_profile_id?: string | null
+          retention_draft_days?: number
+          retention_unsuccessful_days?: number
+          show_contact?: boolean
+          updated_at?: string
+          updated_by_profile_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruitment_pages_organisation_id_organisation_type_fkey"
+            columns: ["organisation_id", "organisation_type"]
+            isOneToOne: false
+            referencedRelation: "organisations"
+            referencedColumns: ["id", "type"]
+          },
+          {
+            foreignKeyName: "recruitment_pages_published_by_profile_id_fkey"
+            columns: ["published_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recruitment_pages_updated_by_profile_id_fkey"
+            columns: ["updated_by_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       relationship_worker_compliance_shares: {
         Row: {
           agency_organisation_id: string
@@ -7040,6 +7960,18 @@ export type Database = {
           size_bytes: number
         }[]
       }
+      claim_recruitment_document_scans: {
+        Args: { p_lease_seconds?: number; p_limit?: number }
+        Returns: {
+          attempt: number
+          claim_token: string
+          document_id: string
+          mime_type: string
+          object_path: string
+          sha256: string
+          size_bytes: number
+        }[]
+      }
       clock_in_assignment: {
         Args: {
           p_accuracy_meters?: number
@@ -7084,6 +8016,17 @@ export type Database = {
         Returns: Database["public"]["Enums"]["document_status"]
       }
       complete_document_scan: {
+        Args: {
+          p_claim_token: string
+          p_document_id: string
+          p_engine?: string
+          p_error_code?: string
+          p_observed_sha256?: string
+          p_outcome: string
+        }
+        Returns: string
+      }
+      complete_recruitment_document_scan: {
         Args: {
           p_claim_token: string
           p_document_id: string
@@ -9057,6 +10000,365 @@ export type Database = {
         }
         Returns: undefined
       }
+      recruitment_add_note: {
+        Args: { p_application_id: string; p_body: string }
+        Returns: string
+      }
+      recruitment_anonymise_application: {
+        Args: { p_application_id: string }
+        Returns: {
+          object_path: string
+        }[]
+      }
+      recruitment_assign_recruiter: {
+        Args: { p_application_id: string; p_profile_id?: string }
+        Returns: undefined
+      }
+      recruitment_authorize_document_access: {
+        Args: { p_document_id: string }
+        Returns: {
+          object_path: string
+        }[]
+      }
+      recruitment_document_scan_health: {
+        Args: never
+        Returns: {
+          failed: number
+          oldest_scanning_at: string
+          pending_due: number
+          processing: number
+          retrying: number
+          stuck: number
+        }[]
+      }
+      recruitment_ensure_setup: {
+        Args: { p_organisation_id: string }
+        Returns: undefined
+      }
+      recruitment_find_existing_worker: {
+        Args: { p_application_id: string }
+        Returns: {
+          display_name: string
+          worker_id: string
+          worker_status: Database["public"]["Enums"]["worker_status"]
+        }[]
+      }
+      recruitment_get_logo: {
+        Args: { p_organisation_id: string }
+        Returns: {
+          content_base64: string
+          sha256: string
+        }[]
+      }
+      recruitment_hire_applicant: {
+        Args: { p_application_id: string; p_link_worker_id?: string }
+        Returns: {
+          already_converted: boolean
+          invite_expires_at: string
+          invite_id: string
+          invite_reissued: boolean
+          invite_token: string
+          linked_worker_id: string
+        }[]
+      }
+      recruitment_hire_invitation_status: {
+        Args: { p_application_id: string }
+        Returns: {
+          invite_expires_at: string
+          invite_status: string
+        }[]
+      }
+      recruitment_intake_begin_document: {
+        Args: {
+          p_category: Database["public"]["Enums"]["recruitment_document_category"]
+          p_display_name: string
+          p_mime_type: string
+          p_size_bytes: number
+          p_token: string
+        }
+        Returns: {
+          document_id: string
+          object_path: string
+        }[]
+      }
+      recruitment_intake_cleanup: {
+        Args: { p_limit?: number }
+        Returns: {
+          object_path: string
+        }[]
+      }
+      recruitment_intake_complete_document: {
+        Args: {
+          p_content_valid: boolean
+          p_document_id: string
+          p_sha256: string
+          p_token: string
+        }
+        Returns: Database["public"]["Enums"]["document_status"]
+      }
+      recruitment_intake_get_application: {
+        Args: { p_token: string }
+        Returns: Json
+      }
+      recruitment_intake_get_logo: {
+        Args: { p_slug: string }
+        Returns: {
+          content_base64: string
+          sha256: string
+        }[]
+      }
+      recruitment_intake_get_page: {
+        Args: { p_job_slug?: string; p_slug: string }
+        Returns: Json
+      }
+      recruitment_intake_remove_document: {
+        Args: { p_document_id: string; p_token: string }
+        Returns: string
+      }
+      recruitment_intake_resend_code: {
+        Args: { p_token: string }
+        Returns: {
+          email: string
+          verification_code: string
+        }[]
+      }
+      recruitment_intake_save: {
+        Args: { p_data: Json; p_section: string; p_token: string }
+        Returns: undefined
+      }
+      recruitment_intake_session_state: {
+        Args: { p_token: string }
+        Returns: Json
+      }
+      recruitment_intake_start: {
+        Args: {
+          p_client_key: string
+          p_email: string
+          p_first_name: string
+          p_job_slug: string
+          p_last_name: string
+          p_slug: string
+        }
+        Returns: {
+          session_token: string
+          verification_code: string
+        }[]
+      }
+      recruitment_intake_submit: {
+        Args: {
+          p_acknowledged: boolean
+          p_consent_version: number
+          p_privacy_notice_version: number
+          p_submission_key: string
+          p_token: string
+        }
+        Returns: {
+          already_submitted: boolean
+          reference: string
+          submitted_at: string
+        }[]
+      }
+      recruitment_intake_verify: {
+        Args: { p_code: string; p_token: string }
+        Returns: boolean
+      }
+      recruitment_list_team: {
+        Args: { p_organisation_id: string }
+        Returns: {
+          display_name: string
+          profile_id: string
+        }[]
+      }
+      recruitment_overview: {
+        Args: { p_from: string; p_organisation_id: string; p_to: string }
+        Returns: Json
+      }
+      recruitment_record_offer: {
+        Args: {
+          p_application_id: string
+          p_conditions?: string
+          p_discipline_key?: string
+          p_employment_type?: Database["public"]["Enums"]["recruitment_employment_type"]
+          p_expected_start_date?: string
+          p_internal_notes?: string
+        }
+        Returns: string
+      }
+      recruitment_remove_logo: {
+        Args: { p_organisation_id: string }
+        Returns: undefined
+      }
+      recruitment_resend_hire_invitation: {
+        Args: { p_application_id: string }
+        Returns: {
+          invite_expires_at: string
+          invite_id: string
+          invite_token: string
+        }[]
+      }
+      recruitment_retention_preview: {
+        Args: { p_organisation_id: string }
+        Returns: Json
+      }
+      recruitment_save_form: {
+        Args: { p_definition: Json; p_organisation_id: string }
+        Returns: number
+      }
+      recruitment_save_job: {
+        Args: {
+          p_closes_on?: string
+          p_compensation_currency?: string
+          p_compensation_max?: number
+          p_compensation_min?: number
+          p_compensation_period?: string
+          p_description?: string
+          p_discipline_key?: string
+          p_employment_types?: Database["public"]["Enums"]["recruitment_employment_type"][]
+          p_job_id?: string
+          p_locations?: string
+          p_organisation_id: string
+          p_qualifications?: string
+          p_required_experience?: string
+          p_shift_preferences?: string[]
+          p_slug?: string
+          p_title?: string
+        }
+        Returns: string
+      }
+      recruitment_save_page: {
+        Args: {
+          p_accent_color?: string
+          p_contact_email?: string
+          p_contact_phone?: string
+          p_headline?: string
+          p_introduction?: string
+          p_organisation_id: string
+          p_privacy_notice?: string
+          p_public_slug: string
+          p_show_contact?: boolean
+        }
+        Returns: undefined
+      }
+      recruitment_save_retention: {
+        Args: {
+          p_draft_days: number
+          p_organisation_id: string
+          p_unsuccessful_days: number
+        }
+        Returns: undefined
+      }
+      recruitment_schedule_interview: {
+        Args: {
+          p_application_id: string
+          p_duration_minutes: number
+          p_internal_notes?: string
+          p_interviewer_profile_id?: string
+          p_location?: string
+          p_meeting_url?: string
+          p_method: Database["public"]["Enums"]["recruitment_interview_method"]
+          p_notify_applicant?: boolean
+          p_starts_at: string
+          p_timezone: string
+        }
+        Returns: string
+      }
+      recruitment_set_job_status: {
+        Args: {
+          p_job_id: string
+          p_status: Database["public"]["Enums"]["recruitment_job_status"]
+        }
+        Returns: undefined
+      }
+      recruitment_set_legal_hold: {
+        Args: { p_application_id: string; p_hold: boolean }
+        Returns: undefined
+      }
+      recruitment_set_logo: {
+        Args: {
+          p_height: number
+          p_organisation_id: string
+          p_png_base64: string
+          p_width: number
+        }
+        Returns: string
+      }
+      recruitment_set_offer_status: {
+        Args: {
+          p_offer_id: string
+          p_status: Database["public"]["Enums"]["recruitment_offer_status"]
+        }
+        Returns: undefined
+      }
+      recruitment_set_page_published: {
+        Args: { p_organisation_id: string; p_published: boolean }
+        Returns: undefined
+      }
+      recruitment_transition_application: {
+        Args: {
+          p_application_id: string
+          p_notify_applicant?: boolean
+          p_reason?: string
+          p_to_status: Database["public"]["Enums"]["recruitment_application_status"]
+        }
+        Returns: undefined
+      }
+      recruitment_update_interview: {
+        Args: {
+          p_action: string
+          p_duration_minutes?: number
+          p_interview_id: string
+          p_location?: string
+          p_meeting_url?: string
+          p_method?: Database["public"]["Enums"]["recruitment_interview_method"]
+          p_notify_applicant?: boolean
+          p_outcome?: string
+          p_outcome_notes?: string
+          p_starts_at?: string
+          p_timezone?: string
+        }
+        Returns: undefined
+      }
+      recruitment_worker_begin_document_copy: {
+        Args: {
+          p_application_id: string
+          p_credential_version_id: string
+          p_document_id: string
+        }
+        Returns: {
+          mime_type: string
+          object_path: string
+          size_bytes: number
+        }[]
+      }
+      recruitment_worker_confirm_details: {
+        Args: { p_application_id: string; p_use_application_name: boolean }
+        Returns: undefined
+      }
+      recruitment_worker_draft_credential: {
+        Args: {
+          p_application_id: string
+          p_credential_number?: string
+          p_credential_type_key?: string
+          p_declared_index: number
+          p_expiry_date?: string
+          p_issue_date?: string
+          p_jurisdiction_code?: string
+          p_share_with_agency?: boolean
+        }
+        Returns: string
+      }
+      recruitment_worker_onboarding: {
+        Args: { p_organisation_id: string }
+        Returns: Json
+      }
+      recruitment_worker_record_document_copy: {
+        Args: {
+          p_application_id: string
+          p_credential_document_id: string
+          p_document_id: string
+        }
+        Returns: undefined
+      }
       reject_timesheet: {
         Args: {
           p_note?: string
@@ -9659,6 +10961,39 @@ export type Database = {
       profile_status: "active" | "suspended"
       rate_version_status: "draft" | "active" | "discarded"
       readiness_status: "ready" | "action_required" | "not_eligible"
+      recruitment_application_status:
+        | "draft"
+        | "new"
+        | "under_review"
+        | "shortlisted"
+        | "interview"
+        | "conditional_offer"
+        | "hired"
+        | "rejected"
+        | "withdrawn"
+      recruitment_document_category:
+        | "resume"
+        | "cover_letter"
+        | "qualification"
+        | "certification"
+      recruitment_employment_type:
+        | "full_time"
+        | "part_time"
+        | "per_diem"
+        | "contract"
+      recruitment_interview_method: "in_person" | "phone" | "video"
+      recruitment_interview_status:
+        | "scheduled"
+        | "completed"
+        | "cancelled"
+        | "rescheduled"
+        | "no_show"
+      recruitment_job_status: "draft" | "published" | "closed" | "archived"
+      recruitment_offer_status:
+        | "proposed"
+        | "accepted"
+        | "declined"
+        | "withdrawn"
       relationship_status: "pending" | "active" | "suspended" | "ended"
       requirement_status: "active" | "inactive"
       rounding_mode: "none" | "nearest"
@@ -10069,6 +11404,44 @@ export const Constants = {
       profile_status: ["active", "suspended"],
       rate_version_status: ["draft", "active", "discarded"],
       readiness_status: ["ready", "action_required", "not_eligible"],
+      recruitment_application_status: [
+        "draft",
+        "new",
+        "under_review",
+        "shortlisted",
+        "interview",
+        "conditional_offer",
+        "hired",
+        "rejected",
+        "withdrawn",
+      ],
+      recruitment_document_category: [
+        "resume",
+        "cover_letter",
+        "qualification",
+        "certification",
+      ],
+      recruitment_employment_type: [
+        "full_time",
+        "part_time",
+        "per_diem",
+        "contract",
+      ],
+      recruitment_interview_method: ["in_person", "phone", "video"],
+      recruitment_interview_status: [
+        "scheduled",
+        "completed",
+        "cancelled",
+        "rescheduled",
+        "no_show",
+      ],
+      recruitment_job_status: ["draft", "published", "closed", "archived"],
+      recruitment_offer_status: [
+        "proposed",
+        "accepted",
+        "declined",
+        "withdrawn",
+      ],
       relationship_status: ["pending", "active", "suspended", "ended"],
       requirement_status: ["active", "inactive"],
       rounding_mode: ["none", "nearest"],

@@ -48,9 +48,4 @@ export function exportResponseHeaders(input: {
  * A download is a state-changing request (it writes an audit row), so it is a
  * POST that must come from this origin.
  */
-export function isSameOriginRequest(request: Request): boolean {
-  const own = new URL(request.url).origin;
-  const origin = request.headers.get("origin");
-  if (origin) return origin === own;
-  return request.headers.get("sec-fetch-site") === "same-origin";
-}
+export { isSameOriginRequest } from "@/lib/security/same-origin";

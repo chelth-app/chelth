@@ -205,6 +205,20 @@ describe("Cloudmersive adapter mapping (fail-closed)", () => {
     });
   });
 
+  it("permits DOCX only for a DOCX scan; every other type keeps PDF / JPEG / PNG (P0-E9-4A.3)", async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ CleanResult: true }));
+    const scanner = createCloudmersiveScanner({ apiKey: "k".repeat(32), fetchImpl });
+    await scanner.scan({ bytes: PDF, mimeType: "application/pdf" });
+    await scanner.scan({
+      bytes: PDF,
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    const headersOf = (index: number) =>
+      (fetchImpl.mock.calls[index] as unknown as [string, RequestInit])[1].headers;
+    expect(headersOf(0)).toMatchObject({ restrictFileTypes: ".pdf,.jpg,.jpeg,.png" });
+    expect(headersOf(1)).toMatchObject({ restrictFileTypes: ".docx", allowMacros: "false" });
+  });
+
   it("sends the key only as a header, applies the content policy and never throws", async () => {
     const fetchImpl = vi.fn(async () => Response.json({ CleanResult: true }));
     const scanner = createCloudmersiveScanner({ apiKey: "k".repeat(32), fetchImpl });

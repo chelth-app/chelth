@@ -5,7 +5,10 @@ import type { MalwareScanner, ScanVerdict } from "../types";
  *
  * The advanced endpoint also refuses active content that is dangerous in
  * credential evidence (scripts, macros, executables, password-protected or
- * invalid files) and restricts the file types to PDF / JPEG / PNG.
+ * invalid files) and restricts the file types to PDF / JPEG / PNG. A DOCX
+ * (recruitment résumés, P0-E9-4A.3) is scanned with the file-type
+ * restriction set to .docx for THAT call only; macros stay disallowed, so a
+ * macro-enabled document is refused. Every other call keeps PDF / JPEG / PNG.
  *
  * Mapping is fail-closed:
  *   CleanResult === true                    → clean
@@ -30,11 +33,21 @@ const POLICY_HEADERS = {
   restrictFileTypes: ".pdf,.jpg,.jpeg,.png",
 };
 
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
 const EXTENSION: Record<string, string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
   "image/png": "png",
+  [DOCX_MIME]: "docx",
 };
+
+/** The policy for one call: DOCX is permitted only when the file is declared as DOCX. */
+function policyFor(mimeType: string): Record<string, string> {
+  return mimeType === DOCX_MIME
+    ? { ...POLICY_HEADERS, restrictFileTypes: ".docx" }
+    : POLICY_HEADERS;
+}
 
 type AdvancedScanResponse = {
   CleanResult?: unknown;
@@ -95,7 +108,7 @@ export function createCloudmersiveScanner(options: {
       try {
         const response = await fetchImpl(ENDPOINT, {
           method: "POST",
-          headers: { Apikey: options.apiKey, ...POLICY_HEADERS },
+          headers: { Apikey: options.apiKey, ...policyFor(mimeType) },
           body: form,
           signal: AbortSignal.timeout(options.timeoutMs ?? 25_000),
           cache: "no-store",

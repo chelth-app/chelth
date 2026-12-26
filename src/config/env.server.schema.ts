@@ -86,6 +86,20 @@ export const serverEnvSchema = z
       .string()
       .min(24, "DOCUMENT_SCANNER_PASSWORD must be at least 24 characters")
       .optional(),
+    // Recruitment (P0-E9-4A.3). Without the intake principal the public
+    // application pages answer "not available"; nothing else changes.
+    /** Registered intake principal (internal.register_recruitment_intake); public intake RPCs only. */
+    RECRUITMENT_INTAKE_EMAIL: z.email().optional(),
+    RECRUITMENT_INTAKE_PASSWORD: z
+      .string()
+      .min(24, "RECRUITMENT_INTAKE_PASSWORD must be at least 24 characters")
+      .optional(),
+    /** Bearer secret for the (unscheduled) expired-draft cleanup route. */
+    RECRUITMENT_MAINTENANCE_SECRET: z
+      .string()
+      .trim()
+      .min(32, "RECRUITMENT_MAINTENANCE_SECRET must be at least 32 characters")
+      .optional(),
   })
   .superRefine((env, ctx) => {
     if (env.APP_BASE_URL && env.NOTIFICATION_WORKER_DATABASE_URL) {
@@ -111,6 +125,13 @@ export const serverEnvSchema = z
         code: "custom",
         path: ["DOCUMENT_SCANNER_PASSWORD"],
         message: "DOCUMENT_SCANNER_EMAIL and DOCUMENT_SCANNER_PASSWORD are set together.",
+      });
+    }
+    if (Boolean(env.RECRUITMENT_INTAKE_EMAIL) !== Boolean(env.RECRUITMENT_INTAKE_PASSWORD)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["RECRUITMENT_INTAKE_PASSWORD"],
+        message: "RECRUITMENT_INTAKE_EMAIL and RECRUITMENT_INTAKE_PASSWORD are set together.",
       });
     }
     if (env.EMAIL_PROVIDER !== "resend") return;

@@ -15,12 +15,10 @@
  * row (membership, invite) or check the capability in the organisation named.
  */
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { z } from "zod";
 
-import type { IssuedInviteView } from "@/components/shared/issued-invite-link";
 import { type ActionState, runAction } from "@/lib/actions/run-action";
 import { requireAuthIdentity } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
@@ -33,7 +31,7 @@ import {
   readPendingInviteToken,
   writeActiveOrganisationPreference,
 } from "./context";
-import { type InvitationDelivery, deliverInvitation } from "./invitation-delivery";
+import { deliverIssuedInvite, type IssuedInvite } from "./issued-invite";
 import { getMyCapabilities, getOrganisation } from "./queries";
 import { isWorkspaceStaff } from "./workspace-navigation";
 import {
@@ -68,12 +66,6 @@ function slugFromName(name: string): string {
 }
 
 /** Same-origin base URL for links shown to the user (Origin is verified by Next for actions). */
-async function requestOrigin(): Promise<string> {
-  const origin = (await headers()).get("origin");
-  if (!origin) throw new AppError("INTERNAL", { internalMessage: "Missing Origin header" });
-  return origin;
-}
-
 // -----------------------------------------------------------------------------
 // Organisations
 // -----------------------------------------------------------------------------
@@ -115,48 +107,6 @@ export async function selectOrganisationAction(formData: FormData): Promise<void
 // -----------------------------------------------------------------------------
 // Invitations (issuer side)
 // -----------------------------------------------------------------------------
-
-/**
- * Outcome of issuing (or re-issuing) an invitation. The link is returned ONLY
- * when it was not emailed, so the issuer can share it; after a successful
- * send it is never exposed again.
- */
-export type IssuedInvite = IssuedInviteView & { delivery: InvitationDelivery };
-
-async function namesFor(organisationId: string, roleKey: string) {
-  const supabase = await createSupabaseServerClient();
-  const [organisation, role] = await Promise.all([
-    getOrganisation(organisationId),
-    supabase.from("roles").select("name").eq("key", roleKey).maybeSingle(),
-  ]);
-  return { organisationName: organisation?.name ?? "CHELTH", roleName: role.data?.name ?? roleKey };
-}
-
-async function deliverIssuedInvite(input: {
-  organisationId: string;
-  inviteId: string;
-  email: string;
-  roleKey: string;
-  token: string;
-  expiresAt: string;
-  reissued: boolean;
-}): Promise<IssuedInvite> {
-  const inviteUrl = `${await requestOrigin()}/invite/${input.token}`;
-  const delivery = await deliverInvitation({
-    inviteId: input.inviteId,
-    email: input.email,
-    inviteUrl,
-    expiresAt: input.expiresAt,
-    ...(await namesFor(input.organisationId, input.roleKey)),
-  });
-  return {
-    email: input.email,
-    expiresAt: input.expiresAt,
-    delivery,
-    inviteUrl: delivery === "sent" ? null : inviteUrl,
-    reissued: input.reissued,
-  };
-}
 
 /**
  * Creates an invitation (RPC: authorises, applies the capability ceiling,
@@ -307,9 +257,21 @@ async function postAcceptDestination(organisationId: string): Promise<string> {
       .limit(1),
   ]);
   const isWorkerOnly = !isWorkspaceStaff(grants.map((grant) => grant.capabilityKey));
-  return isWorkerOnly && (worker.data?.length ?? 0) > 0
-    ? `${organisationPath(organisationId)}/my-shifts`
-    : organisationPath(organisationId);
+  if (!isWorkerOnly || (worker.data?.length ?? 0) === 0) return organisationPath(organisationId);
+  // A worker hired through recruitment reviews their application details first
+  // (P0-E9-4A.3-R1). The RPC decides whether an application is linked to them
+  // here (null otherwise); any failure falls back to My Shifts.
+  const onboarding = await supabase.rpc("recruitment_worker_onboarding", {
+    p_organisation_id: organisationId,
+  });
+  const pending =
+    !onboarding.error &&
+    typeof onboarding.data === "object" &&
+    onboarding.data !== null &&
+    !("confirmed_at" in onboarding.data && onboarding.data.confirmed_at);
+  return pending
+    ? `${organisationPath(organisationId)}/my-onboarding`
+    : `${organisationPath(organisationId)}/my-shifts`;
 }
 
 export async function dismissInviteAction(): Promise<void> {

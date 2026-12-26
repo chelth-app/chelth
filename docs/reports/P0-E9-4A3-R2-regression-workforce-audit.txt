@@ -1,0 +1,1159 @@
+P0-E9-4A.3-R2 — REGRESSION CLOSURE AND WORKFORCE PROFILE COMPLETENESS AUDIT
+CHELTH — Healthcare Workforce Operations
+Date: 2026-12-26
+Branch: p0-e8-visual-implementation (uncommitted; not deployed)
+
+Nothing was committed, pushed, merged, deployed or changed in production.
+Parts E-H are a read-only audit: no workforce profile feature was built.
+
+====================================================
+1. EXECUTIVE SUMMARY
+====================================================
+Regression closure: DONE.
+- One complete regression, run after every final change on a fresh local
+  database, is clean:
+  - all repository checks passed;
+  - pgTAP 2097/2097, integration 156/156, unit 607/607;
+  - Playwright 392 passed, 0 failed, 0 did not run, 14 deliberate
+    project-scoped skips, 2 workers, retries off.
+- All 8 recruitment E2E tests ran and passed on desktop and mobile.
+
+The seven R1 failures had two real causes, not "a slow machine":
+- A confirmed APPLICATION defect behind 5 of the 7. The credential_types
+  RLS policy ran a credential-sharing check for every credential on the
+  platform, across all tenants, on every read (598 ms at idle for 861
+  credentials, and growing with the platform).
+  - The shift detail page reads it on every load, so shift creation and
+    "Open shift" stalled under load. Operations and compliance pages paid
+    the same cost.
+  - Fixed with one additive migration and an indexed SECURITY DEFINER
+    helper: identical visibility, 3 ms. Covered by pgTAP 380.
+  - final-sweep fell from 4+ min to about 1 min.
+- A confirmed TEST defect behind the timezone failure. The test read
+  every profile through RLS until the 8 s statement timeout. It now reads
+  its own row by id.
+- The workforce invitation failure (run 1) did not reproduce and has no
+  identified defect. It is reported as unconfirmed.
+
+Two recruitment visual defects found in the screenshot evidence were also
+corrected and are covered by the certified run:
+- the applicant record's tab content was clipped;
+- an empty card appeared on the public opening page.
+
+Workforce audit (read-only):
+- Workforce identity is minimal: a display name, locale and timezone.
+- Employment fields (status, dates, reference, disciplines) exist.
+- Phone, address, emergency contact, specialties, languages and every
+  form of availability are missing, or exist only on the recruitment
+  application.
+- Tenant isolation, cross-agency conflict privacy and facility
+  projections are sound.
+- The recommended path (§13-14) adds worker-owned records released per
+  agency through share rows (the credential_shares pattern), plus
+  person-level unavailability inside the existing assignment engine. No
+  parallel scheduling or compliance system.
+
+====================================================
+2. BASELINE INTEGRITY
+====================================================
+Branch: p0-e8-visual-implementation. HEAD: b0deb52. Main branch: main.
+
+Working tree, before this phase:
+- 31 modified tracked files.
+- 34 untracked paths:
+  - 5 recruitment migrations;
+  - pgTAP 360 and 370;
+  - 2 E2E specs, 1 integration file, 4 unit files and 1 test support file;
+  - the recruitment feature, routes and libs;
+  - 5 docs.
+
+Ignored-file check (`git status --ignored`):
+- The only ignored paths are .DS_Store files, .env.local, .next/,
+  next-env.d.ts, supabase/.branches, supabase/.temp, test-results/,
+  tsconfig.tsbuildinfo and one design zip under docs/ui-reference.
+- No recruitment source, migration, test or doc is ignored. Every
+  recruitment file appears as untracked and would be included by
+  `git add`.
+
+Migrations (new, applied locally in this order):
+- 20261020100000_recruitment_vocabulary.sql
+- 20261020100100_recruitment_tables.sql
+- 20261020100200_recruitment_intake.sql
+- 20261020100300_recruitment_rpcs.sql
+- 20261027100000_recruitment_completion.sql
+
+Generated types: src/types/database.types.ts is regenerated from the
+local schema and compared byte-for-byte in the regression (§5).
+
+Test configuration (playwright.config.ts, unchanged):
+- desktop-chromium and mobile-chromium projects;
+- workers 4 by default when not in CI, retries 0;
+- `next start` web server on PLAYWRIGHT_PORT, reused if already
+  running.
+
+Local Supabase:
+- the project's own stack on 127.0.0.1:55321/55322;
+- .env.local points only at the local stack.
+- The Supabase CLI holds a link to a remote project
+  (supabase/.temp/project-ref). Every database command in this phase ran
+  locally: `db reset --local`, `migration up --local`, and `test db`,
+  which defaults to local.
+- No `--linked` command and no `db push` was run, and the remote
+  project was not contacted.
+
+Processes present that this phase did not start, left running:
+- a `next dev` from the user's session, started 2026-12-25 20:04
+  (idle, ~0% CPU);
+- the editor's Playwright test-server.
+Docker stacks belonging to two unrelated local projects share the same
+7.7 GB Docker VM. None of these were stopped.
+
+R1 report contradiction:
+- The R1 opening summary said "including one clean full Playwright run
+  (§9)", while §9 and the final status say neither full run was clean.
+- The summary line is corrected and carries a dated correction note.
+  §9's failure evidence is unchanged.
+
+====================================================
+3. FAILURE-BY-FAILURE DIAGNOSIS
+====================================================
+Evidence available:
+- Run 2 traces, error contexts and page snapshots (test-results/, kept
+  after run 2; the next run overwrites them).
+- Run 1 and run 2 list logs.
+- pg_stat_statements on the local database (reset before each targeted
+  run).
+- EXPLAIN (ANALYZE, BUFFERS) run as real users under RLS.
+- The `role` statement_timeout settings.
+- Server output from the targeted runs.
+Run 1's traces were overwritten by run 2: its failures are diagnosed from
+its log, the matching run 2 evidence and reproduction.
+
+Root cause A — CONFIRMED APPLICATION DEFECT
+(a scalability defect; hits failures 1, 2, 3, 4 and 7)
+- The credential_types SELECT policy (20261011110100) checked "caller
+  holds a credential of this type" with a plain subquery on
+  public.credentials. That subquery is itself subject to the credentials
+  RLS policy.
+- Postgres applies RLS conditions before the subquery's own filter
+  (c.profile_id = auth.uid()). So authz.can_access_shared_credential()
+  ran for every credential row on the instance, across all tenants, on
+  every credential_types read.
+- EXPLAIN ANALYZE as a scheduler at idle: 597.8 ms, a seq scan of all 861
+  credentials, 13,114 buffers, for 11 visible rows.
+- pg_stat_statements during targeted run 1 (2 workers): mean 1,234 ms,
+  max 2,192 ms over 66 calls. That was the second-slowest statement.
+- The cost grows with total platform credentials, so a production
+  instance gets slower as other tenants add credentials.
+- Readers include:
+  - shift detail (listCredentialTypeNames, read for every page load);
+  - Operations;
+  - Compliance, compliance settings and facility detail;
+  - My Credentials new, My Onboarding;
+  - the facility overview (standard names);
+  - My Credentials list and credential detail (embedded type join).
+
+Root cause B — CONFIRMED TEST DEFECT (failure 6)
+- The timezone test polled
+  `profiles.select("timezone").single()` with no id filter, relying on
+  RLS to narrow the result to one row.
+- RLS evaluates authz.can_view_profile for every profile on the instance:
+  1,169.9 ms at idle for 1,540 profiles. pg_stat_statements showed this
+  exact statement at mean 2,360 ms, max 3,003 ms during a 2-worker run.
+- The authenticated role has statement_timeout=8s. Every E2E run adds
+  users, and run 2 started after run 1 had added hundreds more. Under
+  4-worker load the poll hit the timeout, PostgREST returned an error,
+  `data` was null, and the poll read `undefined`, which is the exact
+  value in the failure.
+- The application's own profile reads all filter by id (getMyProfile,
+  request terminology, display name update), so this is test-only.
+
+Contributing factor — CONFIRMED ENVIRONMENT/RESOURCE
+- 4 Playwright workers, each signing up users through local Auth and
+  Mailpit.
+- One Docker VM (7.7 GB) shared by this Supabase stack and two other
+  local projects' stacks (left running).
+- Full-page screenshot capture in run 1.
+- These turned root cause A's ~0.6 s at idle into multi-second stalls.
+
+Failure by failure:
+
+1. Desktop final-sweep "agency and finance frames" (run 1: 300 s test
+   timeout).
+   Classification: root cause A (application defect), compounded by
+   environment.
+   Evidence:
+   - The test's own budget is 300 s (test.setTimeout).
+   - Without screenshots it took 4.3 min in run 2 (86% of budget), and
+     5.0 min in run 1 with full-page capture.
+   - It visits Operations, shifts and compliance frames, which read
+     credential_types.
+   - After fix A, the same test took 1.0 and 1.1 min (targeted run 2,
+     ×2). No change was made to the test.
+
+2. Mobile final-sweep, same test (run 1: timed out inside qaScreenshot).
+   Classification: same as 1. The screenshot call was simply where the
+   300 s budget ran out.
+   Evidence: 4.0 min in run 2; 41.7 s and 41.6 s after fix A.
+
+3. Mobile shifts-assignments Flow 1 (run 1) and
+4. Desktop shifts-assignments Flow 1 (run 2).
+   Classification: root cause A (application defect).
+   Evidence (run 2 trace, desktop):
+   - The create_shift server action POST returned 200 in 1,048 ms with
+     x-action-redirect: /…/shifts/<new id>;push. The shift WAS created.
+   - The RSC body carrying the redirected shift detail page never
+     finished streaming (receive = -1, size = -1) before the 5 s
+     assertion expired.
+   - The page snapshot shows the form after React's post-action reset
+     (selects back to their placeholders) and the submit button still
+     pending (disabled by useFormStatus). There was no error alert and no
+     error page.
+   - The shift detail render waits on listCredentialTypeNames inside its
+     Promise.all, which is the slow query of root cause A.
+   - Not a fixture collision: each project builds its own world with
+     unique names, and the shift is created and redirected correctly.
+   - Not auth or session: the action ran as the scheduler and the server
+     accepted it.
+   - Reproduction: in targeted run 1 (BEFORE fix A, 2 workers, x3) Flow 1
+     passed 6/6 across both projects. With half the load, the slow page
+     stayed under the 5 s wait, so the failure does not reproduce at 2
+     workers.
+   - The full run after fix A (§5) is the deciding evidence.
+
+5. Mobile workforce invitation onboarding "a new worker onboards from an
+   invite on a phone viewport" (run 1).
+   Classification: UNCONFIRMED. Most likely environment/resource.
+   Evidence:
+   - The failure occurred inside the shared createAgency helper: the
+     "Operations Overview" heading was not visible within 5 s, and the
+     create button was pending.
+   - Run 1's trace is gone.
+   - The agency overview does not read credential_types, so root cause A
+     cannot be shown to apply here.
+   - The test passed in run 2 (16.4 s) and 4/4 in targeted run 2 (8.1-
+     15.0 s).
+   - No application defect could be identified. It is reported as
+     unresolved-not-reproduced rather than claimed fixed.
+
+6. Mobile timezone persistence (run 2).
+   Classification: root cause B (test defect).
+   Evidence: see B above. The value `undefined` (not a stale timezone or
+   null) proves the query errored rather than the save failing.
+   After the fix: 4/4 passed on both projects (5.1-9.0 s).
+
+7. Mobile shift section navigation (overview-fidelity "Shifts List and
+   Calendar … Shift Details open", run 2).
+   Classification: root cause A (application defect).
+   Evidence (run 2 trace):
+   - Clicking "Open shift" started the shift detail RSC navigation, which
+     returned headers in 87 ms.
+   - The body never finished (receive = -1) before the 5 s wait for the
+     "Shift sections" navigation expired.
+   - Same route and same slow loader as 3/4.
+   Reproduction: targeted run 1 (BEFORE fix A, 2 workers) passed 3/3 on
+   each project. The full run after fix A (§5) is the deciding evidence.
+
+Other observations:
+- During targeted runs the server logged "The destination stream closed
+  early" for some /app RSC requests. The browser abandoned those
+  prefetches when the next navigation started (one each time a test
+  moved on). They are benign and not related to any failure, and they
+  are not new in this phase.
+- pg_stat_statements after fix A: the slowest statement in a 44-test
+  2-worker run was 302 ms. The ~1.2 s credential_types reads are gone.
+
+====================================================
+4. CORRECTIONS MADE
+====================================================
+Application defect (smallest safe correction):
+- NEW supabase/migrations/20261028100000_credential_types_policy_cost.sql
+  (additive):
+  - authz.holds_credential_of_type(text): SECURITY DEFINER, STABLE,
+    search_path ''. It checks only the caller's own credentials (no
+    profile parameter, so nobody can ask about another person), through
+    credentials_profile_idx (profile_id, credential_type_key).
+  - Execute is revoked from public and anon, and granted to
+    authenticated.
+  - credential_types_select is recreated with the same three branches;
+    only the third now calls the helper.
+  - Visibility is unchanged: the old subquery already required
+    c.profile_id = auth.uid(), and a person's own credentials always pass
+    credentials RLS.
+  - Measured: 597.8 ms → 3.1 ms for the same read, as the same user.
+- supabase/tests/security/000_security_baseline.test.sql: the authz
+  execute allow-list includes the new helper.
+- NEW supabase/tests/security/380_credential_types_policy_cost.test.sql
+  (14 tests):
+  - helper is SECURITY DEFINER, has a pinned search_path, and anon
+    cannot execute it;
+  - the policy text uses the helper;
+  - the user's plan no longer contains can_access_shared_credential or a
+    seq scan on public.credentials (both strings were present under the
+    old policy);
+  - visibility for the owning agency, another agency, a credential
+    holder, an unrelated person, standard types and anon;
+  - the helper answers only for the caller.
+- No RLS was weakened, no grant was widened beyond the one helper, and no
+  production behaviour was changed to suit tests.
+
+Test defect:
+- tests/e2e/localization-pricing-timezone.spec.ts: the poll reads the
+  worker's own row (.eq("id", world.wendy.userId)) instead of an
+  unfiltered RLS-narrowed read. The assertion is unchanged.
+
+Evidence-only test addition (Part I):
+- tests/e2e/recruitment-golden-path.spec.ts:
+  - after submission the admin opens the Recruitment overview and asserts
+    the new applicant appears under "Recent applications" (a new
+    assertion);
+  - two qaScreenshot calls (e94a3r2-application-submitted,
+    e94a3r2-recruitment-overview), which do nothing unless
+    QA_SCREENSHOTS_DIR is set.
+
+Recruitment visual defects found in the Part I evidence (4A.3 UI,
+smallest corrections):
+- Applicant record, Activity tab (and any right-hand tab):
+  - Defect: the page wrapped the whole DetailsTabs block (tab row AND
+    panels) in one horizontal scroller. Selecting a right-hand tab
+    scrolled that container, which clipped the panel content at the left
+    edge. Seen at 1280 px: "n sent: Shortlisted → Hired", with dates cut
+    off.
+  - Fix: in recruitment/applications/[applicationId]/page.tsx only the
+    tab row scrolls ([&_[role=tablist]]:overflow-x-auto). The locked
+    DetailsTabs component is unchanged.
+  - Regression assertion in tests/e2e/recruitment.spec.ts: after
+    selecting Activity, the entry's left edge is inside the Applicant
+    panel.
+- Public opening page:
+  - Defect: an empty bordered card was rendered when the opening had no
+    description, experience, qualifications or shift preferences. It was
+    seen above "Application submitted".
+  - Fix: features/recruitment/components/public/apply-page.tsx renders
+    the card only when it has content.
+- Both were verified by re-captured screenshots (Part I) and are covered
+  by the full run (§5).
+
+Own test defect found during the first full attempt (§5, attempt 1):
+- The new overview assertion used getByRole("region", { name: "Recent
+  applications" }). That also matched the "Recent applications table"
+  region (a strict-mode violation).
+- Fixed with exact: true. The assertion is kept.
+
+Report correction:
+- docs/reports/P0-E9-4A3-R1-recruitment-completion.txt: the opening
+  summary no longer claims a clean full Playwright run, and carries a
+  dated correction note. §9 is unchanged.
+
+Not done, on purpose:
+- No timeouts raised, no retries, no sleeps, no skips, no assertions
+  removed.
+- Playwright config unchanged: workers are chosen on the command line
+  for this run.
+- Failure 5 is not "fixed" because no defect was found.
+
+====================================================
+5. COMPLETE REGRESSION EVIDENCE
+====================================================
+Supabase target:
+- Local only (127.0.0.1:55322), confirmed before reset.
+- Every command used `--local` or a default-local command (§2).
+
+Three complete attempts were made in this phase. Each started from
+`supabase db reset --local` and re-registered the local intake
+principal. Their results are reported separately and are never merged.
+
+Attempt 1 — 2026-12-26 07:17Z: ABORTED, not certifiable
+- All non-Playwright checks rc=0.
+- Playwright (2 workers): 232 passed, 1 failed, 1 did not run when I
+  stopped it at 233/406.
+- Failure: desktop recruitment golden path. My new overview assertion
+  matched two regions (a strict-mode violation; §4).
+- I stopped the run because any fix needed a new full run.
+
+Attempt 2 — 2026-12-26 07:41Z: CLEAN, but superseded
+- All checks rc=0.
+- Playwright: 406 discovered, 392 passed, 0 failed, 14 skipped, 0 did
+  not run. 26.1 min, 2 workers.
+- Superseded because the two visual fixes (§4) were made after it.
+
+Attempt 3 — 2026-12-26 08:19Z → 08:44Z: CERTIFIED CLEAN
+(after all final code changes)
+  step                                 result
+  supabase db reset --local            rc=0
+  local intake principal registration  rc=0
+  db types regenerated + byte compare  rc=0, no drift
+  format:check                         rc=0 (re-run rc=0 after the last
+                                       doc edit: the runbook migration row)
+  lint (eslint, 0 warnings)            rc=0
+  typecheck (next typegen + tsc)       rc=0
+  unit (vitest)                        43 files, 607 tests, all passed
+  production build (next build)        rc=0
+  bundle security (check:bundle)       rc=0
+  migration validation                 rc=0
+  database lint                        rc=0
+  pgTAP                                43 files, 2097 tests, all passed
+                                       (adds 380; 370 and 360 included)
+  integration                          24 files, 156 tests, all passed
+  Playwright, complete suite:
+    server         fresh `next start` production server on :3100, started
+                   by Playwright's webServer (nothing was listening)
+    projects       desktop-chromium + mobile-chromium
+    workers        2 (no resource pressure was seen, so 1 worker was not
+                   needed)
+    retries        0
+    QA screenshots off (QA_SCREENSHOTS_DIR unset)
+    intake         configured (recruitment suites enabled)
+    discovered     406
+    passed         392
+    failed         0
+    skipped        14
+    did not run    0
+    duration       20.2 min (run 1 took 59.1 min and run 2 46.2 min at
+                   4 workers)
+
+Previously failing tests in attempt 3 (pass, duration desktop / mobile):
+  final-sweep "agency and finance frames" ........ 40.9 s / 39.7 s (was 4.0-5.0 min)
+  shifts-assignments Flow 1 (create shift) ....... 2.7 s / 3.3 s
+  overview-fidelity Shifts lock (Shift sections) . 18.5 s / 18.2 s
+  localization timezone .......................... 6.2 s / 5.8 s
+  workforce "new worker onboards ... phone" ...... 8.3 s / 8.4 s
+
+Exact reasons for the 14 skips: all are deliberate, project-scoped
+test.skip calls written in the specs. Each test runs in the other project.
+None is unexpected.
+- worker-fidelity.spec.ts:127 and :180 (desktop): "phone walk (390 x
+  844)" — mobile-only.
+- foundation.spec.ts:82 and :101 (mobile): "Keyboard navigation is
+  verified on desktop."
+- financial-adjustments.spec.ts:390 and :421 (mobile): "desktop
+  capture".
+- financial.spec.ts:466, :555 and :644 (mobile): "explicit widths below"
+  (the tests set their own widths on desktop).
+- pricing.spec.ts:414 (mobile): "explicit widths below".
+- settings.spec.ts:215 and :250 (mobile): "explicit widths below".
+- settings.spec.ts:339 (mobile): "one pass is enough; desktop only".
+- workspace-width.spec.ts:27 (mobile): "desktop widths only".
+
+Server log notes: "The destination stream closed early" lines are
+browser-abandoned RSC prefetches (§3). They are not test failures.
+
+Targeted runs (fresh server, 2 workers, retries 0, no screenshots):
+- T1 (before fix A): shifts-assignments, overview-fidelity and
+  localization, x3: 84/84 passed.
+- T2 (after fix A): final-sweep, workforce-facilities and localization,
+  x2: 44/44 passed.
+- T3 (after the assertion fix): recruitment and golden path: 8/8
+  passed.
+
+Logs:
+- <local session scratch>/r2/regression-3/
+  (certified run: summary.txt and one log per step)
+- <local session scratch>/r2/regression-2/
+- <local session scratch>/r2/regression/
+  (attempt 1)
+- <local session scratch>/r2/targeted-1.log,
+  targeted-2.log, targeted-3.log
+
+====================================================
+6. RECRUITMENT CERTIFICATION
+====================================================
+RECRUITMENT E2E: CERTIFIED.
+- In attempt 3 (complete suite, after all final changes) these ran and
+  passed on BOTH projects, with 0 skipped:
+  - recruitment.spec.ts: "an agency publishes an opening, an applicant
+    applies, the recruiter hires" and "an unpublished or unknown page
+    reveals nothing";
+  - recruitment-golden-path.spec.ts: "brand, publish, apply, hire,
+    onboard, verify and assign" and "a rejected application on legal
+    hold, then deleted; a withdrawn one".
+- That is 8 of 8 recruitment E2E tests.
+- The intake principal was configured, so the suites ran rather than
+  skipped.
+- Database certification: pgTAP 360_recruitment and
+  370_recruitment_completion passed. Integration recruitment.test.ts
+  passed.
+
+Recruitment visual evidence (Part I):
+- Fictional local data only. Captured from the production build after
+  the final fixes, outside the repository.
+- Desktop at 1280 px and mobile at 412 px, in:
+  <local session scratch>/qa-r2-recruitment/
+- Recruitment overview ........ 1280px-/412px-e94a3r2-recruitment-overview.png
+- Application form builder .... 1280px-/412px-e94a3r1-form-safeguards.png
+- Agency branding ............. 1280px-/412px-e94a3r1-branding.png
+                                (and e94a3-page-and-sharing.png)
+- Public recruitment page ..... 1280px-/412px-e94a3r1-public-page.png
+- Applicant submission ........ 1280px-/412px-e94a3r2-application-submitted.png
+- Applicant detail ............ 1280px-/412px-e94a3-applicant-record.png
+- Hiring ...................... 1280px-/412px-e94a3r1-hired.png
+- My Onboarding ............... 1280px-/412px-e94a3r1-onboarding.png
+- Retention preview ........... 1280px-/412px-e94a3r1-retention-preview.png
+- (also) assignment ........... 1280px-/412px-e94a3r1-assigned.png
+- (also) sign-up confirmation . qaf3-sign-up-success.png, an incidental
+  capture from the shared sign-up helper.
+The R1 captures are still in
+<local session scratch>/qa-r1/.
+The scratchpad is temporary and can be cleared by a reboot: copy the
+folder if it needs to be kept.
+
+====================================================
+7. WORKFORCE PROFILE FIELD MATRIX
+====================================================
+Sources inspected:
+- tables: profiles, organisation_memberships, membership_roles,
+  agency_workers, agency_worker_disciplines, agency_worker_notes,
+  disciplines, credentials (and its versions, documents, shares),
+  relationship_worker_compliance_shares, shift_assignments,
+  shift_offers, assignment_eligibility_decisions and
+  recruitment_applications (and onboarding transfers);
+- the engine: internal.evaluate_assignment (schedule conflict),
+  list_shift_candidates;
+- the workforce directory and worker record pages;
+- the personal pages /app/account, My Shifts, My Credentials and My
+  Onboarding;
+- the invitation flow.
+
+Status key:
+  A fully implemented
+  B partially implemented
+  C stored elsewhere
+  D collected but not operationally available
+  E entirely missing
+
+Who can see and edit what, for every field below:
+- profiles row:
+  - read by the person themselves, by holders of membership.view in an
+    organisation they belong to, and by holders of worker.view in an
+    agency where they are a worker (authz.can_view_profile);
+  - only the person can update it, and then only display_name;
+  - locale and timezone change through their own RPCs.
+- agency_workers: read with worker.view; changed with worker.manage
+  through RPCs.
+- Facilities never read profiles or agency_workers directly. They see
+  projections, via shares, for assigned and offered shifts.
+
+PERSONAL INFORMATION
+Field                 | St | Database source / UI / authority / use / gap / recommended home
+----------------------|----|-----------------------------------------------------------------
+Legal first name      | D  | recruitment_applications.first_name only. No worker field; the
+                      |    | profile has one free-text display_name. Not used operationally.
+                      |    | Home: profiles (global, worker-owned), as legal_given_name.
+Middle name           | E  | Not collected anywhere. Home: profiles.legal_middle_name
+                      |    | (optional).
+Last name             | D  | recruitment_applications.last_name only. Home:
+                      |    | profiles.legal_family_name.
+Preferred name        | D  | recruitment_applications.preferred_name. At onboarding the worker
+                      |    | may copy "preferred-or-first + last" into display_name
+                      |    | (recruitment_worker_confirm_details). Home: profiles.
+                      |    | preferred_name.
+Display name          | A  | profiles.display_name. The person edits it on /app/account
+                      |    | (DisplayNameForm). Shown in directory, rosters, messages,
+                      |    | timesheets and facility projections.
+Email address         | C  | auth.users.email (sign-in identity). organisation_invites holds
+                      |    | the invited address. Agencies cannot read a worker's account
+                      |    | email after acceptance, and there is no agency-visible contact
+                      |    | email. Notifications go to the auth email through the outbox.
+                      |    | Recommendation: keep auth email global. An agency-visible
+                      |    | contact email belongs in a worker-controlled contact record
+                      |    | shared per agency.
+Primary telephone     | D  | recruitment_applications.phone only (kept on the hired
+                      |    | application). No worker field, UI or search. Home: worker-owned
+                      |    | contact record, shared per agency (§8).
+Alternate telephone   | E  | Same home as primary.
+Profile photograph    | E  | Initials avatar only (InitialsAvatar). Facility photo exists
+                      |    | (facility-only). Home: worker-owned, scanned image through the R1
+                      |    | logo pipeline (src/lib/images/logo.ts), shared per agency.
+Emergency contact     | E  | Name, relationship and phone are not collected anywhere. Home:
+name/relationship/    |    | worker-owned, shared only with agencies the worker authorises.
+phone                 |    | Never facility-visible.
+
+LOCATION
+Address (street)      | E  | Not collected for workers. The application collects only city,
+                      |    | region, postcode and country. facility_locations has
+                      |    | address_line1, locality and postal_code for sites, which is not
+                      |    | worker data.
+City                  | D  | recruitment_applications.city.
+State/county/region   | D  | recruitment_applications.region.
+ZIP / postcode        | D  | recruitment_applications.postal_code.
+Country               | D  | recruitment_applications.country.
+                      |    | Home for the four above: the worker contact/location record
+                      |    | (worker-owned, shared per agency). Never facility-visible.
+Preferred working     | D  | recruitment_applications.preferred_locations (free text). Home:
+locations             |    | agency-specific worker preferences referencing agency_facilities
+                      |    | / facility_locations ids, not text.
+Max travel distance   | D  | recruitment_applications.travel_radius and travel_radius_unit.
+                      |    | Unusable without a worker location and facility coordinates
+                      |    | (location_geofences hold site coordinates for attendance only).
+Location-based        | E  | No worker location, so no filter.
+filtering             |    |
+
+PROFESSIONAL INFORMATION
+Primary discipline    | B  | agency_worker_disciplines (agency-assigned, many per worker). No
+                      |    | "primary" flag. The engine requires the shift discipline to be in
+                      |    | the set (DISCIPLINE_MISMATCH). Worker record has a Disciplines
+                      |    | panel. Gap: a primary marker for display only.
+Multiple disciplines  | A  | agency_worker_disciplines; set with worker.manage; used for
+                      |    | eligibility and the directory role filter.
+Specialties           | D  | recruitment_applications.specialties[] (free text). No worker
+                      |    | field or filter.
+Years of experience   | D  | recruitment_applications.years_experience.
+Employment type       | D  | recruitment_applications.employment_types[] (wanted types). The
+                      |    | worker record has none (per diem / contract / permanent).
+Employment status     | A  | agency_workers.status: onboarding, active, inactive, suspended,
+                      |    | terminated. Directory filter. Engine requires active.
+Employment start date | A  | agency_workers.start_date (R1 prefills it from the offer, only
+                      |    | when empty).
+Employment end date   | A  | agency_workers.end_date (required when terminated).
+Internal reference    | A  | agency_workers.worker_reference. Directory search covers name
+                      |    | and reference.
+Professional summary  | D  | recruitment_applications.professional_summary.
+Education             | D  | recruitment_applications.education (jsonb).
+Employment history    | D  | recruitment_applications.employment_history (jsonb).
+Languages spoken      | E  | Not collected. Facility-relevant (patient communication).
+Preferred healthcare  | D  | recruitment_applications.care_settings[].
+settings              |    |
+                      |    | Recommended home for the professional fields: a worker-owned
+                      |    | "professional profile" (summary, specialties, languages, years,
+                      |    | settings) shared per agency. Education and history stay
+                      |    | recruitment-only unless the owner decides otherwise.
+
+AVAILABILITY
+Recurring weekly      | D  | recruitment_applications.preferred_days[] and shift_times[]
+                      |    | (wishes, not availability). Nothing for workers.
+Date-specific         | E  |
+availability          |    |
+Unavailable dates     | E  |
+Leave                 | E  | agency_workers.status = inactive is the only "temporarily
+                      |    | unavailable" signal, and it covers the whole agency with no
+                      |    | dates.
+Preferred shift types | D  | shift_times[] on the application only.
+Day / night shifts    | D  | Same.
+Weekend preference    | D  | recruitment_applications.weekend_availability.
+Maximum working hours | E  | Overtime policies exist for pay (overtime_policy_versions), not
+                      |    | as a scheduling limit.
+Preferred facilities  | E  | (preferred_locations is free text on the application.)
+Shift conflicts       | A  | internal.evaluate_assignment blocks overlapping assigned or
+                      |    | accepted shifts for the same PERSON across all agencies
+                      |    | (WORKER_SCHEDULE_CONFLICT), re-checked at acceptance (CHS15),
+                      |    | under a per-profile advisory lock. The conflicting agency,
+                      |    | facility, times and ids are never returned.
+
+WORKFORCE OPERATIONS (workforce directory)
+Search by name        | A  | Display-name substring, filtered in memory over the loaded list.
+Search by telephone   | E  | No phone field.
+Search by reference   | A  | Same filter as name.
+Filter by discipline  | A  | Role filter (agency_worker_disciplines).
+Filter by specialty   | E  |
+Filter by             | E  | Availability does not exist. The shift page's candidate list is
+availability          |    | the only time-aware view (conflict-based).
+Filter by experience  | E  |
+Filter by geography   | E  |
+Filter by credential  | A  | Needs Attention / Credential Ready (compliance readiness), with
+status                |    | compliance.view.
+Filter by assignment  | B  | Per shift only: list_shift_candidates gives eligible plus
+eligibility           |    | blocked-with-reason. No directory-wide "eligible for X".
+Filter by employment  | A  | Status filter.
+status                |    |
+
+Note: directory filters run in memory over the full agency list. Fine at
+pilot scale; past a few thousand workers, filtering belongs in SQL with
+pagination.
+
+====================================================
+8. DATA OWNERSHIP MATRIX
+====================================================
+Categories:
+  G  global, worker-controlled identity
+  S  worker-controlled, shared only with agencies the worker authorises
+  E  agency-specific employment information
+  P  private agency-only information
+  R  recruitment-only
+  F  facility-visible operational information (projection)
+
+Data                                   | Owner    | Cat | Facility sees?
+---------------------------------------|----------|-----|-----------------------------
+Display name                           | worker   | G   | yes: on assigned/offered shifts
+Legal names, preferred name            | worker   | G/S | no (display name only)
+Sign-in email                          | worker   | G   | no
+Contact email, phones                  | worker   | S   | no
+Home address, city, region, postcode   | worker   | S   | no
+Emergency contact                      | worker   | S   | no (agency only, authorised)
+Profile photo                          | worker   | S   | owner decision, default no
+Languages, specialties, summary, years | worker   | S   | languages and specialties
+                                       |          |     | possibly, by owner decision
+Global availability / unavailability   | worker   | S   | no
+Per-agency availability preferences    | worker   | S   | no
+Credentials and documents              | worker   | S   | readiness through existing
+                                       |          |     | relationship compliance shares
+Disciplines (assigned)                 | agency   | E   | discipline on the shift only
+Status, start/end date, reference      | agency   | E   | no
+Employment type (per diem etc.)        | agency   | E   | no
+Preferred facilities (per agency)      | worker   | S/E | no
+Internal notes                         | agency   | P   | no
+Pay, payroll, rates                    | agency   | P   | no (bill side only on invoices)
+Application, notes, interviews,        | agency   | R   | no
+references, offer                      |          |     |
+Assignments, attendance, timesheets    | agency   | E/F | own facility's shifts only
+
+Questions:
+
+Can a worker keep one phone number across agencies without exposing other
+agency relationships?
+  Yes, if the number is stored once on a worker-owned record and released
+  per agency through a share row, the existing credential_shares pattern:
+  - an agency sees the value only through its own share row;
+  - a share row names no other agency, so another agency's existence is
+    never visible.
+  Today no phone exists for workers, so the question is moot.
+
+Can the worker choose different availability for different agencies?
+  Not today: no availability exists. Recommended: one global calendar of
+  unavailability (person-level facts such as leave or exams) plus optional
+  per-agency preferences (days, shift times, facilities, max hours). A
+  preference is a wish, not a block.
+
+How should global and agency-specific availability interact?
+  - Global unavailability blocks for every agency (like the existing
+    person-level schedule conflict). It shows to each agency as
+    "unavailable" without reason text, unless the worker chooses to share
+    one.
+  - Per-agency preferences rank or filter candidates for that agency only.
+  - Preferences never override assignments the worker accepted.
+
+Can Agency A infer that a worker also works for Agency B?
+  Partly, today:
+  - When A tries to assign a worker who has an overlapping shift with B,
+    A sees WORKER_SCHEDULE_CONFLICT. If A has no overlapping shift of its
+    own, A can infer that some other commitment exists, without learning
+    who, where or what.
+  - Global unavailability would carry the same one-bit signal. It cannot
+    be removed without allowing double-booking.
+  - Recommended: present it to agencies as "Unavailable at this time" for
+    both causes, so a conflict and a personal block look the same.
+  - Document the remaining signal in the privacy notice.
+
+How are cross-agency conflicts handled without revealing details?
+  Already implemented:
+  - the person-level overlap check runs inside the SECURITY DEFINER
+    engine;
+  - only the code is returned, and nothing about the other assignment is
+    written to the decision, audit or response;
+  - acceptance re-checks under an advisory lock on the profile.
+  New availability must reuse this engine as an extra block reason, not a
+  second checker.
+
+Can an agency edit a worker's global personal information?
+  No: profiles has an update grant on display_name for the person only,
+  and nothing else is writable. Keep it so. An agency corrects its own
+  employment fields (reference, dates, status, disciplines) and requests
+  changes to worker-owned data. It never writes it.
+
+What happens when an agency terminates a worker?
+  - agency_workers.status becomes terminated, with end_date. This is
+    terminal: re-engagement creates a new record and history is kept.
+  - The engine refuses the worker (WORKER_NOT_ACTIVE).
+  - Facility compliance shares of a terminated worker are refused
+    (CHW09).
+  - Credentials stay the worker's. Credential shares are per membership,
+    and the worker can revoke them.
+  - Open assignments follow the existing cancellation paths.
+
+What remains accessible after termination?
+  - To the agency: the terminated agency_workers row, historic
+    assignments, attendance, timesheets, payroll and invoices (financial
+    and audit records), plus internal notes.
+  - Credential versions the agency verified stay as verification records.
+    Owner decision needed (§12): should a terminated worker's
+    credential_shares be revoked automatically, ending agency access to
+    the documents?
+  - To the worker: their own profile, their credentials, and their own
+    history pages while their membership lasts.
+
+How do we stop applicant data overwriting confirmed worker information?
+  Already enforced in R1:
+  - the worker explicitly confirms each item;
+  - display_name changes only when the worker chooses "use application
+    name", and the RPC writes only when different;
+  - start_date is set from the offer only when empty;
+  - credentials arrive as unverified drafts and never update an existing
+    credential.
+  Rule for future fields: write only to empty worker fields, only by the
+  worker's explicit action, and record provenance in
+  recruitment_onboarding_transfers.
+
+How do we avoid duplicating availability, compliance and scheduling?
+  - Availability: one person-level table read by
+    internal.evaluate_assignment, adding a block reason such as
+    WORKER_UNAVAILABLE. No separate scheduling checker.
+  - Compliance: keep credentials and credential_shares; do not copy
+    credentials into agency tables.
+  - Scheduling: candidates keep coming from list_shift_candidates.
+  - Sharing: reuse the credential_shares shape (per membership, revocable,
+    worker-initiated) for contact, location and professional profile.
+
+====================================================
+9. AVAILABILITY ARCHITECTURE (recommended, not built)
+====================================================
+Current state:
+- No availability model exists.
+- The only time-aware rule is the person-level overlap check against
+  assigned or accepted shifts.
+- Offers: a worker can decline an offer, but a decline is not
+  availability.
+- agency_workers.status = inactive is a whole-agency, undated pause.
+
+Recommended minimal model:
+1. worker_unavailability (person-level, worker-owned)
+   - columns: profile_id, period tstzrange, kind (leave / personal /
+     other), created_at;
+   - no free-text reason visible to agencies.
+   - RLS: the person reads and writes their own rows. Agencies get
+     nothing directly; the engine reads the rows as SECURITY DEFINER.
+   - Engine: a new block reason WORKER_UNAVAILABLE, in the same place as
+     WORKER_SCHEDULE_CONFLICT, using the same lock.
+2. worker_agency_preferences (one row per agency_workers row, written by
+   the worker)
+   - columns: preferred weekdays, shift periods (day / evening / night),
+     weekend boolean, maximum hours per week, preferred facility ids
+     limited to that agency's facilities.
+   - Agencies read their own row (worker.view). It is used to rank and
+     annotate candidates, never to block.
+3. Optional later: recurring weekly availability windows. This is P2,
+   once pilot agencies show they use preferences.
+4. Maximum hours as a hard rule would need assignment-hour aggregation
+   across agencies, and could become a cross-agency signal. Treat it as a
+   per-agency soft warning first.
+
+====================================================
+10. MULTI-AGENCY PRIVACY IMPLICATIONS
+====================================================
+- Keep worker-owned data in person-level tables with self-only RLS. Release
+  it per agency through share rows tied to the membership.
+- A share row identifies only (worker, this agency). No query should list
+  a worker's agencies to anyone except the worker.
+- Platform administrators have no general read path to worker personal
+  data:
+  - authz.can_view_profile gives them nothing;
+  - the control-plane RPCs show other platform admins' display name and
+    email, and the display name of actors in platform audit events,
+    which can include workers;
+  - they never see contact, location or credential content.
+  New worker tables must not add a platform-admin read path.
+- Facilities get projections only: display name, discipline, readiness
+  through existing compliance shares, assignment and attendance on their
+  own shifts. Never address, phone, emergency contact, payroll or
+  recruitment.
+- Remaining inference signal: a scheduling conflict or unavailability
+  (§8).
+- Termination should end the agency's access to worker-owned shared data,
+  unless kept for legal reasons (owner and legal decision).
+- Audit metadata must not contain contact values. Record field names and
+  the share event only (the R1 rule).
+
+====================================================
+11. RECRUITMENT DATA MAPPING (applicant → worker)
+====================================================
+Application field        | Transfers today      | Proposed target (after build)
+-------------------------|----------------------|-------------------------------------
+first, last name         | chosen display_name  | profiles legal names (empty only)
+preferred name           | in display_name      | profiles.preferred_name
+email                    | invite address       | unchanged (auth email)
+phone                    | no                   | worker contact record (worker confirms)
+city/region/postcode/    | no                   | worker location record (confirms)
+country                  |                      |
+discipline               | invite discipline    | agency_worker_disciplines (agency)
+years, specialties,      | no                   | worker professional profile (confirms)
+care settings, summary   |                      |
+education, history       | no                   | stay recruitment-only (owner decision)
+declared credentials     | unverified drafts    | unchanged
+documents                | re-scanned copies    | unchanged
+employment types         | no                   | agency employment type (agency sets)
+preferred days, shift    | no                   | worker_agency_preferences (confirms)
+times, weekend           |                      |
+preferred locations,     | no                   | preferences, as facility ids (worker
+travel radius            |                      | picks; free text not mapped)
+earliest start date      | start_date if empty  | unchanged
+references, notes,       | never                | never
+interviews, reasons      |                      |
+
+====================================================
+12. RETENTION LIFECYCLE GAPS
+====================================================
+Labels: T = technical recommendation, B = business decision,
+L = legal review required. No legal retention periods are stated or
+implied.
+
+Record: hired application (the row and its event history)
+- Created: at application submit.
+- Owner: the agency.
+- Active use: until conversion; afterwards it is a reference only.
+- Closure trigger: worker acceptance (converted_at).
+- Current behaviour: kept indefinitely; excluded from recruitment
+  deletion and anonymisation.
+- Legal hold: the existing legal_hold flag.
+- Review: T — a periodic review listing (the Retention preview already
+  counts hired applications).
+- Anonymisation: T — after the worker relationship ends plus a period
+  that is B/L to decide, clear contact fields, free text and answers;
+  keep the skeleton and status history.
+- Deletion: B/L.
+- Audit: keep audit_events (they hold no personal values).
+
+Record: hired application documents (CV, certificates)
+- Created: at upload (scanned).
+- Owner: the agency.
+- Current behaviour: kept, and private Storage objects stay.
+- Retention trigger: the same as the hired application.
+- Copies the worker made into their own credentials are separate, new
+  objects and are not affected.
+- Proposed: T — delete the recruitment-side objects at hired-application
+  anonymisation; the period is B/L.
+- Storage: remove the object, keep the metadata row as "removed".
+
+Record: worker record (agency_workers)
+- Created: at invitation acceptance.
+- Owner: the agency.
+- Closure trigger: termination (end_date).
+- Current behaviour: kept forever; the history rule is "new record on
+  re-engagement".
+- Proposed: T — keep while financial, attendance or timesheet records
+  that reference it are retained.
+- Employment records are L: jurisdiction-specific recordkeeping.
+- Anonymising the profile is separate (person-level account deletion).
+
+Record: worker credential records (credentials, versions, verifications)
+- Owner: the worker, with agency verification records attached.
+- Current behaviour: kept; the worker can delete documents per storage
+  policy, while verifications are immutable history.
+- Retention trigger: B — on account deletion; and agency access ends when
+  the share is revoked or the worker is terminated (owner decision §8).
+- L: whether an agency must keep the evidence of a verification it
+  relied on for a shift (likely yes for worked shifts). That would need
+  an agency-held verification snapshot, not access to the worker's live
+  document.
+
+Record: credential documents (Storage)
+- Lifecycle: worker-owned private objects; the scan state machine is in
+  place.
+- Proposed: T — orphan sweep for objects with no row (a dry-run count
+  first).
+- The period after account deletion is B/L.
+
+Record: quarantined recruitment files
+- Current behaviour: never downloadable; counted in the preview; kept.
+- Proposed: T — delete the object after a short investigation window
+  (period B) and keep a metadata row noting "malicious file removed".
+- No legal value is expected; confirm with security.
+
+Record: anonymised application skeletons and event history
+- Current behaviour: kept indefinitely; there is no personal content
+  after anonymisation (reference, status timeline, dates, counts).
+- Proposed: B — keep for recruitment reporting, or delete after N years.
+  Low risk.
+
+Cross-cutting:
+- Nothing is scheduled. R1 offers only an aggregate, read-only preview.
+- Any cleanup job needs a dry-run report, legal-hold exclusion, batch
+  limits and owner approval before it is turned on (the 4A.3 rule).
+
+====================================================
+13. RECOMMENDED PRIORITIES
+====================================================
+P0 — security or operational blockers:
+- None found in the workforce model. Tenant isolation, person-level
+  conflict privacy, facility projections and the no-agency-write rule on
+  profiles all hold.
+- Regression certification (§5) is the only P0 item for this branch.
+
+P1 — essential for a healthcare staffing pilot:
+1. Worker contact record: primary and alternate phone plus contact email
+   (worker-owned, per-agency share). Schedulers need to phone workers.
+2. Emergency contact (worker-owned, per-agency share, never facility).
+3. Worker unavailability (person-level) and engine block reason
+   WORKER_UNAVAILABLE.
+4. Per-agency preferences: days, shift periods, weekend, preferred
+   facilities.
+5. Directory search by phone, gated on the agency holding the share.
+6. Onboarding mapping for phone, location and preferences, under the R1
+   confirm-only rules.
+7. Owner decision on whether credential shares end at termination.
+
+P2 — important after pilot validation:
+- Legal and preferred names.
+- City, region and postcode, with geographic filtering.
+- Professional profile: specialties, languages, years and settings, with
+  filters.
+- Employment type on the worker record.
+- Primary discipline marker.
+- Maximum weekly hours as a soft warning.
+- Hired-application lifecycle and quarantine purge (after legal review).
+
+P3 — optional later:
+- Profile photo.
+- Recurring availability windows.
+- Travel-distance matching (needs geocoding: an external processor, so
+  owner approval first).
+- Education and employment history on the worker profile.
+- SQL-side directory filtering at scale.
+
+====================================================
+14. PROPOSED IMPLEMENTATION PHASES (not built)
+====================================================
+Phase W1 (P1): contact, emergency contact, availability
+- Migrations (additive only):
+  - worker_contact_details (profile_id PK, phones, contact email,
+    updated_at), self-only RLS;
+  - worker_emergency_contacts (profile_id, name, relationship, phone),
+    self-only;
+  - worker_profile_shares (profile_id, agency_organisation_id,
+    membership_id, scope enum {contact, emergency, location,
+    professional}, status, shared_at, revoked_at), modelled on
+    credential_shares;
+  - agency read RPCs that return values only through an active share of
+    that scope;
+  - worker_unavailability, plus a new enum value WORKER_UNAVAILABLE in
+    internal.evaluate_assignment;
+  - worker_agency_preferences.
+- Reuse:
+  - WorkerSection and FactRows (My Onboarding), FormField, Select,
+    SubmitButton and the Panel/RefPanel/RecordList workspace components;
+  - the share toggle pattern from credentials;
+  - the candidate list for an unavailable reason.
+- New UI:
+  - "My details" self-service page (contact, emergency, sharing);
+  - "My availability" page (unavailable dates list plus per-agency
+    preferences);
+  - worker record panels "Contact" and "Availability" (read-only for
+    the agency).
+- Permissions:
+  - reading through a share requires worker.view plus an active share
+    for that scope;
+  - emergency contact also needs a new capability,
+    worker.emergency_contact.view, held by Admin and Operations Manager
+    only;
+  - writes are the worker's only.
+- Recruitment: extend recruitment_worker_onboarding and confirm_details
+  to offer phone and preferences, written only into empty fields.
+- Tests:
+  - pgTAP: self-only, share gating, cross-agency denial, facility denial,
+    platform-admin denial, termination behaviour, engine block reason,
+    no values in audit;
+  - integration: action parity;
+  - E2E: worker sets details and shares, agency sees, other agency
+    doesn't; unavailability blocks assignment with a neutral reason.
+
+Phase W2 (P2): names, location, professional profile, employment type,
+filters
+- Same share model, with scopes location and professional.
+- Server-side directory filtering.
+
+Phase W3 (P2/P3, after legal review): retention
+- Hired-application anonymisation, quarantine purge, orphan sweep.
+- Dry-run first, with owner switches.
+
+====================================================
+15. OWNER DECISIONS
+====================================================
+1. Do credential and profile shares end automatically when an agency
+   terminates a worker?
+2. Which professional fields (languages, specialties) may facilities see?
+3. Should education and employment history ever leave the application?
+4. Should emergency contact visibility be limited to Admin and Operations
+   Manager?
+5. Retention periods for hired applications, their documents, quarantined
+   files and terminated-worker personal data (with legal review per
+   jurisdiction).
+6. Approval of any geocoding processor before travel-distance matching.
+7. Profile photo: allowed, and visible to facilities or not?
+
+====================================================
+16. GIT READINESS
+====================================================
+Branch: p0-e8-visual-implementation, uncommitted. HEAD b0deb52.
+Nothing was committed, pushed or merged.
+
+Working tree now:
+- 69 paths in total: 32 modified and 37 untracked.
+- All recruitment and R2 files are untracked, and none is ignored.
+- R2 adds or changes:
+  - supabase/migrations/20261028100000_credential_types_policy_cost.sql (new)
+  - supabase/tests/security/380_credential_types_policy_cost.test.sql (new)
+  - supabase/tests/security/000_security_baseline.test.sql (allow-list
+    line)
+  - tests/e2e/localization-pricing-timezone.spec.ts (poll filter)
+  - tests/e2e/recruitment.spec.ts (layout assertion)
+  - tests/e2e/recruitment-golden-path.spec.ts (overview assertion and two
+    QA captures)
+  - src/app/app/organisations/[organisationId]/(workspace)/recruitment/
+    applications/[applicationId]/page.tsx (tab row scroll)
+  - src/features/recruitment/components/public/apply-page.tsx (no empty
+    card)
+  - docs/runbooks/RECRUITMENT_DEPLOYMENT.md (sixth migration)
+  - docs/reports/P0-E9-4A3-R1-recruitment-completion.txt (summary
+    correction)
+  - docs/reports/P0-E9-4A3-R2-regression-workforce-audit.txt (this
+    report)
+
+READY FOR COMMIT: YES, on technical grounds. The certified clean run
+covers the exact tree, with no unresolved failures in it. The owner
+decides the commit and its scope: the branch also carries the earlier
+uncommitted P0-E8/E9 changes listed by git status.
+
+====================================================
+17. PRODUCTION READINESS
+====================================================
+Not deployed. Production was not touched, and no remote Supabase command
+was run.
+
+Ready for production migration: YES, technically.
+- Six migrations, in the runbook's order
+  (docs/runbooks/RECRUITMENT_DEPLOYMENT.md).
+- 20261028100000 is a standalone performance fix with unchanged
+  visibility. It is worth applying even independently of recruitment.
+
+Before applying, the runbook prerequisites still apply:
+- backup;
+- dry run listing exactly the six files;
+- owner go-ahead and change window;
+- production intake principal;
+- Vercel environment variables;
+- recruitment pages stay unpublished until the agency publishes them.
+
+Production also needs owner decisions:
+- retention periods (§12, §15);
+- Hiring Authority holders (R1).
+
+No cleanup job is active.
+
+====================================================
+FINAL STATUS
+====================================================
+RECRUITMENT IMPLEMENTATION ...... COMPLETE (4A.3 + R1, with R2 visual
+                                  fixes)
+RECRUITMENT E2E ................. CERTIFIED: 8/8 executed and passed in the
+                                  clean full run
+FULL REGRESSION ................. CERTIFIED CLEAN: attempt 3, 392 passed,
+                                  0 failed, 0 did not run, 14 deliberate
+                                  skips
+WORKFORCE PROFILE COMPLETENESS .. PARTIAL: identity and employment basics
+                                  only; contact, emergency, location and
+                                  professional profile missing (§7)
+AVAILABILITY COMPLETENESS ....... MISSING: only cross-agency conflict
+                                  blocking exists (§9)
+MULTI-AGENCY PRIVACY ............ SOUND today; one inherent inference
+                                  signal (scheduling conflict) documented
+                                  (§8, §10)
+DATA RETENTION READINESS ........ NOT READY: lifecycles for hired
+                                  applications, worker and credential data
+                                  and quarantine need business and legal
+                                  decisions (§12)
+READY FOR COMMIT ................ YES (technical); scope and commit are
+                                  the owner's decision
+READY FOR PRODUCTION MIGRATION .. YES, technically, via the runbook (six
+                                  migrations) after owner go-ahead
+REMAINING BLOCKERS .............. No technical blockers for recruitment.
+                                  Owner and legal decisions (§15), and the
+                                  workforce P1 phase before a staffing
+                                  pilot relies on phone and availability.
+PRODUCTION DEPLOYMENT ........... NOT PERFORMED

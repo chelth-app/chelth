@@ -23,7 +23,7 @@ import type {
  * Only existing routes are listed. There is deliberately no Reports,
  * Notifications, agency Credentials register or agency Staffing Requests
  * entry: those routes do not exist. Messages (P0-E9-3D-S5) is listed with
- * message.view. Settings (P0-E8-S9H) is listed for every
+ * message.view. Recruitment (P0-E9-4A.3) is listed with recruitment.view. Settings (P0-E8-S9H) is listed for every
  * workspace member: its Organization and Security sections apply to all, and
  * each other section applies its own capability gate. Self-service worker pages
  * (My shifts, My credentials) are not part of the operational shell; they
@@ -137,6 +137,8 @@ export function buildWorkspaceNavigation({
       visibleLabel: true,
       items: compact([
         has(CAPABILITIES.WORKER_VIEW) && item("Workforce", "workforce", "workforce"),
+        // P0-E9-4A.3: applicants before they become workers.
+        has(CAPABILITIES.RECRUITMENT_VIEW) && item("Recruitment", "recruitment", "recruitment"),
         has(CAPABILITIES.FACILITY_VIEW) && item("Facilities", "facilities", "facilities"),
         has(CAPABILITIES.CREDENTIAL_REQUIREMENTS_VIEW) &&
           item("Compliance", "compliance", "compliance"),

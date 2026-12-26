@@ -543,6 +543,53 @@ export const ERROR_CODES = {
     status: 403,
     message: "A different person must approve this, because you prepared it.",
   },
+  RECRUITMENT_PRIVACY_NOTICE_CHANGED: {
+    kind: "conflict",
+    status: 409,
+    message:
+      "The privacy notice was updated while you were applying. Please review it and confirm again.",
+  },
+  RECRUITMENT_APPLICATION_INCOMPLETE: {
+    kind: "validation",
+    status: 400,
+    message: "Some required parts of the application are missing. Please review each step.",
+  },
+  RECRUITMENT_ADDRESS_IN_USE: {
+    kind: "conflict",
+    status: 409,
+    message: "That web address is already in use. Choose a different one.",
+  },
+  RECRUITMENT_PRIVACY_NOTICE_REQUIRED: {
+    kind: "validation",
+    status: 400,
+    message: "Add an applicant privacy notice before publishing the recruitment page.",
+  },
+  RECRUITMENT_CLOSING_DATE_PASSED: {
+    kind: "validation",
+    status: 400,
+    message: "The closing date has passed. Change it before publishing this opening.",
+  },
+  RECRUITMENT_LEGAL_HOLD: {
+    kind: "conflict",
+    status: 409,
+    message: "This application is under a legal hold and cannot be deleted.",
+  },
+  RECRUITMENT_EXISTING_WORKER: {
+    kind: "conflict",
+    status: 409,
+    message: "This person already has an account in your agency. Link the existing worker instead.",
+  },
+  RECRUITMENT_QUESTION_PROHIBITED: {
+    kind: "validation",
+    status: 400,
+    message:
+      "A question asks for information an application form cannot collect: bank or card details, passwords, or identity numbers such as Social Security, National Insurance or passport numbers. Reword or remove it.",
+  },
+  RECRUITMENT_LOGO_INVALID: {
+    kind: "validation",
+    status: 400,
+    message: "This image cannot be used as a logo. Upload a PNG, JPEG or WebP image up to 2 MB.",
+  },
   RATE_LIMITED: {
     kind: "rate_limited",
     status: 429,

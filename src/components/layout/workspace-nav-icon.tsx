@@ -97,6 +97,12 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M8.5 9h7M8.5 12h4.5" />
     </>
   ),
+  recruitment: (
+    <>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

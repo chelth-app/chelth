@@ -70,3 +70,24 @@ export async function documentCount(email: string): Promise<number> {
     return row?.n ?? 0;
   });
 }
+
+/**
+ * Recruitment (P0-E9-4A.3): the scanner cleared an applicant's waiting files.
+ * Local test harness only; production files stay `scanning` until the scan
+ * worker clears them.
+ */
+export async function markApplicantUploadsClean(applicantEmail: string): Promise<number> {
+  return withLocalDb(async (sql) => {
+    const rows = await sql`
+      update public.recruitment_application_documents d
+         set status = 'clean', status_changed_at = now()
+        from public.recruitment_applications a
+       where a.id = d.application_id and lower(a.email) = lower(${applicantEmail})
+         and d.status = 'scanning' and d.deleted_at is null
+      returning d.id`;
+    await sql`
+      update internal.recruitment_document_scan_queue q set state = 'completed', outcome = 'clean'
+       where q.document_id = any(${rows.map((row) => row.id as string)}::uuid[])`;
+    return rows.length;
+  });
+}

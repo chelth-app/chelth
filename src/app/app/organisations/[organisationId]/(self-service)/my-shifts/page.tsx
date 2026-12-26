@@ -18,6 +18,7 @@ import {
   RespondToOffer,
   ShiftStatusBadge,
 } from "@/features/shifts";
+import { hasPendingOnboardingReview } from "@/features/recruitment";
 import { getMyWorkerRecord } from "@/features/workforce";
 import { formatShiftDate, formatShiftTimeRange, shiftPeriod } from "@/lib/domain/shifts";
 
@@ -53,6 +54,7 @@ export default async function MyShiftsPage({
   const view = (await searchParams).view;
   const period = view === "upcoming" || view === "past" ? view : "today";
   const base = `/app/organisations/${organisationId}/my-shifts`;
+  const onboardingPending = await hasPendingOnboardingReview(organisationId);
 
   // Signed photo URLs for the facilities on screen (only active assignments carry a path).
   const paths = [
@@ -125,6 +127,15 @@ export default async function MyShiftsPage({
   return (
     <div className="chelth-locked flex flex-col gap-5">
       <PageHeader variant="reference" title="My Shifts" />
+      {onboardingPending ? (
+        <Link
+          href={`/app/organisations/${organisationId}/my-onboarding` as Route}
+          className={`${WORKER_CARD} flex-row items-center justify-between gap-3 text-[15px] font-semibold text-chelth-navy`}
+        >
+          Review the details from your application
+          <span aria-hidden="true">→</span>
+        </Link>
+      ) : null}
       <PeriodTabs base={base} current={period} />
 
       {period !== "past" && offers.length > 0 ? (

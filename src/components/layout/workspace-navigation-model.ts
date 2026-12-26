@@ -19,6 +19,7 @@ export type WorkspaceNavIcon =
   | "invoices"
   | "requests"
   | "messages"
+  | "recruitment"
   | "settings";
 
 export type WorkspaceNavItem = {

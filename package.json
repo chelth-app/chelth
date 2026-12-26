@@ -34,7 +34,8 @@
     "db:types": "node scripts/generate-db-types.mjs",
     "check:migrations": "node scripts/check-migrations.mjs",
     "db:env": "node scripts/local-supabase-env.mjs",
-    "dev:scan-documents": "node scripts/local-scan-documents.mjs"
+    "dev:scan-documents": "node scripts/local-scan-documents.mjs",
+    "dev:recruitment-intake": "node scripts/local-recruitment-intake.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",
@@ -48,6 +49,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "0.0.1",
+    "sharp": "0.35.5",
     "tailwind-merge": "3.7.0",
     "zod": "4.6.5"
   },
