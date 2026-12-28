@@ -3,6 +3,7 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -237,6 +238,7 @@ function StageHeading({
 export function ApplicationFlow(props: Props) {
   const [state, setStateRaw] = useState<IntakeState>(props.initialState);
   const [moved, setMoved] = useState(false);
+  const [submittedName, setSubmittedName] = useState<string | null>(null);
   const setState = (next: IntakeState) => {
     setMoved(true);
     setStateRaw(next);
@@ -268,33 +270,91 @@ export function ApplicationFlow(props: Props) {
           moved={moved}
           draft={state.draft}
           refresh={refresh}
-          onSubmitted={(reference) => setState({ stage: "submitted", reference })}
+          onSubmitted={(reference, firstName) => {
+            // Only the name the applicant just entered, kept in memory: a
+            // reloaded confirmation shows the reference alone.
+            setSubmittedName(firstName);
+            setState({ stage: "submitted", reference });
+          }}
         />
       ) : null}
       {state.stage === "submitted" ? (
-        <section aria-labelledby="apply-done" className="flex flex-col gap-3">
-          <StageHeading id="apply-done" focus={moved}>
-            Application submitted
-          </StageHeading>
-          <p className="text-base text-slate-700">
-            Thank you. {props.agencyName} has received your application
-            {props.jobTitle ? ` for ${props.jobTitle}` : ""} and will contact you about next steps.
-          </p>
-          {state.reference ? (
-            <p className="text-base text-slate-700">
-              Your reference is{" "}
-              <strong className="font-semibold text-chelth-navy">{state.reference}</strong>. We have
-              also emailed it to you.
-            </p>
-          ) : null}
-          {props.form.confirmation ? (
-            <p className="text-base whitespace-pre-line text-slate-700">
-              {props.form.confirmation}
-            </p>
-          ) : null}
-        </section>
+        <SubmittedStage
+          {...props}
+          moved={moved}
+          reference={state.reference}
+          firstName={submittedName}
+        />
       ) : null}
     </div>
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Submitted
+// -----------------------------------------------------------------------------
+function SubmittedStage(
+  props: Props & { moved: boolean; reference: string | null; firstName: string | null },
+) {
+  return (
+    <section aria-labelledby="apply-done" className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3">
+        <span
+          aria-hidden="true"
+          className="inline-flex size-12 items-center justify-center rounded-full bg-success-soft text-success-indicator"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="size-6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+        <StageHeading id="apply-done" focus={props.moved}>
+          Application submitted
+        </StageHeading>
+        <p className="text-base text-slate-700">
+          Thank you{props.firstName ? `, ${props.firstName}` : ""}. {props.agencyName} has received
+          your application{props.jobTitle ? ` for ${props.jobTitle}` : ""}.
+        </p>
+      </div>
+      {props.reference ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-[rgba(18,107,103,0.16)] bg-[#f7f9f8] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm text-slate-600">Your application reference</span>
+            <strong className="font-mono text-xl font-semibold tracking-wide break-all text-chelth-navy">
+              {props.reference}
+            </strong>
+          </div>
+          <CopyButton
+            value={props.reference}
+            label="Copy reference"
+            copiedLabel="Reference copied"
+          />
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-1.5">
+        <h3 className="font-display text-base font-semibold text-chelth-navy">What happens next</h3>
+        <p className="text-base text-slate-700">
+          The recruitment team will review your application and contact you if they need more
+          information. Please keep your application reference for any future correspondence.
+        </p>
+      </div>
+      {props.form.confirmation ? (
+        <p className="text-base whitespace-pre-line text-slate-700">{props.form.confirmation}</p>
+      ) : null}
+      <a
+        href={`/apply/${props.slug}`}
+        className="w-fit text-base font-medium text-[var(--agency-accent,#00666c)] underline underline-offset-4"
+      >
+        View all opportunities at {props.agencyName}
+      </a>
+    </section>
   );
 }
 
@@ -332,13 +392,11 @@ function StartStage(
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
       <StageHeading id={`${id}-title`} focus={props.moved}>
-        {props.jobTitle
-          ? `Apply for ${props.jobTitle}`
-          : `General application to ${props.agencyName}`}
+        {props.jobTitle ? `Apply for ${props.jobTitle}` : "Start your application"}
       </StageHeading>
       <p className="text-base text-slate-700">
-        Start with your name and email. We will send you a code to confirm the email, then you can
-        complete your application. Your progress is saved as you go.
+        Start with your name and email. We will email you a 6-digit code to confirm it, then you can
+        complete your application. Your answers are saved each time you continue to the next step.
       </p>
       <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2" noValidate>
         <Field
@@ -518,7 +576,7 @@ function FormStage(
     moved: boolean;
     draft: Draft;
     refresh: () => Promise<void>;
-    onSubmitted: (reference: string) => void;
+    onSubmitted: (reference: string, firstName: string | null) => void;
   },
 ) {
   const { draft } = props;
@@ -546,11 +604,34 @@ function FormStage(
   const [result, setResult] = useState<ActionResult<unknown> | null>(null);
   const [pending, setPending] = useState(false);
   const [stepped, setStepped] = useState(false);
+  // Unsaved edits on the current step: leaving through the step list or Back
+  // asks once before discarding them (nothing is saved until "Save and continue").
+  const [dirty, setDirty] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<number | null>(null);
+  const [savedStep, setSavedStep] = useState<StepKey | null>(null);
+  const [showSteps, setShowSteps] = useState(false);
   const titleId = useId();
   const setIndex = (next: number | ((current: number) => number)) => {
     setStepped(true);
     setResult(null);
+    setDirty(false);
+    setLeaveTarget(null);
     setIndexRaw(next);
+  };
+  // Uploads (documents) are stored as soon as they finish, and the review
+  // step holds no answers, so neither can lose work.
+  const markDirty = () => {
+    if (step !== "documents" && step !== "review") setDirty(true);
+  };
+  const goTo = (target: number) => {
+    if (target === index) return;
+    if (dirty && leaveTarget !== target) {
+      setLeaveTarget(target);
+      return;
+    }
+    setSavedStep(null);
+    setShowSteps(false);
+    setIndex(target);
   };
 
   const where = { slug: props.slug, ...(props.jobSlug ? { jobSlug: props.jobSlug } : {}) };
@@ -561,6 +642,8 @@ function FormStage(
     setPending(false);
     setResult(saved);
     if (saved.ok) {
+      // Only after the server confirmed the save.
+      setSavedStep(step);
       await props.refresh();
       setIndex((current) => Math.min(current + 1, steps.length - 1));
     }
@@ -568,29 +651,88 @@ function FormStage(
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-5">
-      <nav aria-label="Application steps">
-        <p className="mb-2 text-sm text-slate-600">
-          Step {index + 1} of {steps.length}
-        </p>
-        <ol className="flex flex-wrap gap-1.5">
+      <nav aria-label="Application steps" className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-medium text-slate-700">
+            Step {index + 1} of {steps.length}
+          </p>
+          <button
+            type="button"
+            className="min-h-11 text-sm font-medium text-[var(--agency-accent,#00666c)] underline underline-offset-4 sm:hidden"
+            aria-expanded={showSteps}
+            onClick={() => setShowSteps((open) => !open)}
+          >
+            {showSteps ? "Hide all steps" : "Show all steps"}
+          </button>
+        </div>
+        {/* Position in the journey (step order only, never a completion score). */}
+        <div aria-hidden="true" className="flex gap-1">
+          {steps.map((key, i) => (
+            <span
+              key={key}
+              className={
+                i <= index
+                  ? "h-1.5 flex-1 rounded-full bg-[var(--agency-accent,#00666c)]"
+                  : "h-1.5 flex-1 rounded-full bg-[#e3ebe9]"
+              }
+            />
+          ))}
+        </div>
+        <ol
+          className={
+            showSteps
+              ? "flex flex-col gap-1.5 sm:flex-row sm:flex-wrap"
+              : "hidden gap-1.5 sm:flex sm:flex-wrap"
+          }
+        >
           {steps.map((key, i) => (
             <li key={key}>
               <button
                 type="button"
-                onClick={() => setIndex(i)}
+                onClick={() => goTo(i)}
                 aria-current={i === index ? "step" : undefined}
                 className={
                   i === index
-                    ? "min-h-11 rounded-md bg-[var(--agency-accent,#00666c)] px-3 text-sm font-semibold text-white"
-                    : "min-h-11 rounded-md border border-input-border bg-white px-3 text-sm text-slate-700 hover:bg-surface-muted"
+                    ? "min-h-11 w-full rounded-md bg-[var(--agency-accent,#00666c)] px-3 text-left text-sm font-semibold text-white sm:w-auto"
+                    : "min-h-11 w-full rounded-md border border-input-border bg-white px-3 text-left text-sm text-slate-700 hover:bg-surface-muted sm:w-auto"
                 }
               >
+                <span className="sr-only">Step {i + 1}: </span>
                 {STEP_TITLES[key]}
               </button>
             </li>
           ))}
         </ol>
       </nav>
+      {leaveTarget !== null ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md bg-warning-soft p-3 text-sm text-warning-soft-foreground"
+        >
+          <p>
+            You have changes on this step that are not saved yet. Use “Save and continue” to keep
+            them.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => setLeaveTarget(null)}>
+              Stay on this step
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => goTo(leaveTarget)}>
+              Leave without saving
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <p
+        role="status"
+        className={
+          savedStep
+            ? "rounded-md bg-success-soft px-3 py-2 text-sm text-success-soft-foreground"
+            : "sr-only"
+        }
+      >
+        {savedStep ? `${STEP_TITLES[savedStep]} saved.` : ""}
+      </p>
       <StageHeading id={titleId} focus={props.moved || stepped} focusKey={index}>
         {STEP_TITLES[step]}
       </StageHeading>
@@ -598,74 +740,88 @@ function FormStage(
         <p className="text-base whitespace-pre-line text-slate-700">{form.intro}</p>
       ) : null}
 
-      {step === "personal" ? (
-        <PersonalStep
-          {...props}
-          pending={pending}
-          result={result}
-          onSave={(data) => save("personal", data)}
-        />
-      ) : null}
-      {step === "professional" ? (
-        <ProfessionalStep
-          {...props}
-          pending={pending}
-          result={result}
-          onSave={(data) => save("professional", data)}
-        />
-      ) : null}
-      {step === "history" ? (
-        <HistoryStep
-          {...props}
-          pending={pending}
-          result={result}
-          onSave={(data) => save("history", data)}
-        />
-      ) : null}
-      {step === "availability" ? (
-        <AvailabilityStep
-          {...props}
-          pending={pending}
-          result={result}
-          onSave={(data) => save("availability", data)}
-        />
-      ) : null}
-      {step === "documents" ? (
-        <div className="flex flex-col gap-5">
-          <DocumentStep
-            slug={props.slug}
-            {...(props.jobSlug ? { jobSlug: props.jobSlug } : {})}
-            terms={props.terms}
-            documents={draft.documents}
-            onChanged={props.refresh}
-            categories={
-              [
-                { category: "resume", required: sections.resume === "required" },
-                ...(sections.cover_letter !== "off"
-                  ? [{ category: "cover_letter", required: sections.cover_letter === "required" }]
-                  : []),
-                { category: "qualification", required: false },
-                { category: "certification", required: false },
-              ] as { category: RecruitmentDocumentCategory; required: boolean }[]
-            }
+      {/* Any edit inside the step marks it unsaved until the next successful save.
+          onChange only (React fires it for typing too): a native "input" listener
+          re-rendered before a select's "change" and undid the selection. */}
+      <div className="contents" onChange={markDirty}>
+        {step === "personal" ? (
+          <PersonalStep
+            {...props}
+            pending={pending}
+            result={result}
+            onSave={(data) => save("personal", data)}
           />
-          <div>
-            <Button onClick={() => setIndex((current) => Math.min(current + 1, steps.length - 1))}>
-              Continue
-            </Button>
+        ) : null}
+        {step === "professional" ? (
+          <ProfessionalStep
+            {...props}
+            pending={pending}
+            result={result}
+            onSave={(data) => save("professional", data)}
+          />
+        ) : null}
+        {step === "history" ? (
+          <HistoryStep
+            {...props}
+            pending={pending}
+            result={result}
+            onSave={(data) => save("history", data)}
+          />
+        ) : null}
+        {step === "availability" ? (
+          <AvailabilityStep
+            {...props}
+            pending={pending}
+            result={result}
+            onSave={(data) => save("availability", data)}
+          />
+        ) : null}
+        {step === "documents" ? (
+          <div className="flex flex-col gap-5">
+            <DocumentStep
+              slug={props.slug}
+              {...(props.jobSlug ? { jobSlug: props.jobSlug } : {})}
+              terms={props.terms}
+              documents={draft.documents}
+              onChanged={props.refresh}
+              categories={
+                [
+                  { category: "resume", required: sections.resume === "required" },
+                  ...(sections.cover_letter !== "off"
+                    ? [{ category: "cover_letter", required: sections.cover_letter === "required" }]
+                    : []),
+                  { category: "qualification", required: false },
+                  { category: "certification", required: false },
+                ] as { category: RecruitmentDocumentCategory; required: boolean }[]
+              }
+            />
+            <div>
+              <Button
+                onClick={() => setIndex((current) => Math.min(current + 1, steps.length - 1))}
+              >
+                Continue
+              </Button>
+            </div>
           </div>
+        ) : null}
+        {step === "questions" ? (
+          <QuestionsStep
+            {...props}
+            pending={pending}
+            result={result}
+            onSave={(data) => save("questions", data)}
+          />
+        ) : null}
+        {step === "review" ? (
+          <ReviewStep {...props} goTo={(key) => setIndex(Math.max(0, steps.indexOf(key)))} />
+        ) : null}
+      </div>
+      {index > 0 ? (
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => goTo(index - 1)}>
+            ← Back to {STEP_TITLES[steps[index - 1] ?? "personal"]}
+          </Button>
         </div>
-      ) : null}
-      {step === "questions" ? (
-        <QuestionsStep
-          {...props}
-          pending={pending}
-          result={result}
-          onSave={(data) => save("questions", data)}
-        />
-      ) : null}
-      {step === "review" ? (
-        <ReviewStep {...props} goTo={(key) => setIndex(Math.max(0, steps.indexOf(key)))} />
       ) : null}
     </section>
   );
@@ -1013,9 +1169,9 @@ function HistoryStep(props: StepProps) {
       ) : null}
       {sections.credentials !== "off" ? (
         <EntryList
-          legend={`Licenses and certifications${mode(sections.credentials)}`}
+          legend={`${props.terms.licenses} and certifications${mode(sections.credentials)}`}
           description="Listed for the agency's review. They are not verified until the agency checks them."
-          itemLabel="License or certification"
+          itemLabel={`${props.terms.license} or certification`}
           max={15}
           entries={credentials}
           onChange={setCredentials}
@@ -1025,10 +1181,17 @@ function HistoryStep(props: StepProps) {
               label: "Name",
               required: true,
               maxLength: 120,
-              hint: "For example RN license or BLS.",
+              hint:
+                props.defaultCountry === "GB"
+                  ? "For example NMC registration or BLS."
+                  : "For example RN license or BLS.",
             },
             { key: "issuing_authority", label: "Issued by", maxLength: 120 },
-            { key: "jurisdiction", label: "State or country", maxLength: 80 },
+            {
+              key: "jurisdiction",
+              label: props.defaultCountry === "GB" ? "Country" : "State or country",
+              maxLength: 80,
+            },
             { key: "expiry_date", label: "Expiry date", type: "date" },
           ]}
         />
@@ -1392,7 +1555,7 @@ function ReviewStep(
   props: Props & {
     draft: Draft;
     goTo: (step: StepKey) => void;
-    onSubmitted: (reference: string) => void;
+    onSubmitted: (reference: string, firstName: string | null) => void;
   },
 ) {
   const { draft } = props;
@@ -1415,7 +1578,7 @@ function ReviewStep(
     });
     setPending(false);
     setResult(sent);
-    if (sent.ok) props.onSubmitted(sent.data.reference);
+    if (sent.ok) props.onSubmitted(sent.data.reference, draft.preferred_name ?? draft.first_name);
   }
 
   const role =
@@ -1484,8 +1647,8 @@ function ReviewStep(
         />
         <span>
           The information I have given is accurate to the best of my knowledge, and I have read how{" "}
-          {props.agencyName} uses my information. I understand that the licenses and certifications
-          I listed are not verified until the agency checks them.
+          {props.agencyName} uses my information. I understand that the {props.terms.licensesLower}{" "}
+          and certifications I listed are not verified until the agency checks them.
         </span>
       </label>
       <ErrorBanner result={result} />

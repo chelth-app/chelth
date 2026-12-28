@@ -1,7 +1,10 @@
 import type { Route } from "next";
 
+import { buttonSizes, buttonVariants } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { serverEnv } from "@/config/env.server";
 import { encodeQr, qrSvgPath } from "@/lib/qr/qr-code";
+import { cn } from "@/lib/utils/cn";
 
 /** The public application URL from TRUSTED configuration (never the request host). */
 export function publicApplyUrl(slug: string, jobSlug?: string): string | null {
@@ -9,6 +12,14 @@ export function publicApplyUrl(slug: string, jobSlug?: string): string | null {
   if (!base) return null;
   return `${base.replace(/\/+$/, "")}/apply/${slug}${jobSlug ? `/${jobSlug}` : ""}`;
 }
+
+/**
+ * Customer-facing copy when the environment has no public base URL. The
+ * configuration detail (APP_BASE_URL) belongs in operator docs and logs, not
+ * in front of agency staff.
+ */
+export const LINK_UNAVAILABLE_MESSAGE =
+  "Your recruitment link is temporarily unavailable. Please contact Chelth support if this continues.";
 
 /**
  * The link and a QR code generated LOCALLY (src/lib/qr): no applicant or
@@ -30,9 +41,11 @@ export function PublicLink({
   const url = publicApplyUrl(slug, jobSlug);
   if (!url) {
     return (
-      <p className="text-sm text-slate-600">
-        The public link appears once the application base URL (APP_BASE_URL) is configured for this
-        environment.
+      <p
+        role="status"
+        className="rounded-md bg-warning-soft p-3 text-sm text-warning-soft-foreground"
+      >
+        {LINK_UNAVAILABLE_MESSAGE}
       </p>
     );
   }
@@ -50,19 +63,40 @@ export function PublicLink({
         <rect width={size} height={size} fill="#ffffff" />
         <path d={qrSvgPath(matrix, 4)} fill="#0c1e46" />
       </svg>
-      <div className="flex min-w-0 flex-col gap-2 text-sm">
-        <p className="font-medium break-all text-chelth-navy">{url}</p>
+      <div className="flex min-w-0 flex-1 flex-col gap-3 text-sm">
+        <p className="rounded-md border border-[rgba(18,107,103,0.14)] bg-white px-3 py-2 font-medium break-all text-chelth-navy">
+          {url}
+        </p>
         {!published ? (
           <p className="text-slate-600">
-            Not live yet: the link shows “not available” until you publish.
+            Not live yet: anyone opening the link sees “not available” until you publish.
           </p>
         ) : null}
-        <a
-          href={downloadHref}
-          className="w-fit font-medium text-primary underline underline-offset-4"
-        >
-          Download QR code (SVG)
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyButton value={url} label="Copy link" copiedLabel="Link copied" />
+          {published ? (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md font-medium",
+                buttonVariants.outline,
+                buttonSizes.sm,
+              )}
+            >
+              Open page
+              <span aria-hidden="true">↗</span>
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          ) : null}
+          <a
+            href={downloadHref}
+            className="inline-flex h-11 items-center rounded-md px-3 text-sm font-medium text-primary underline underline-offset-4 hover:bg-surface-muted sm:h-9"
+          >
+            Download QR code (SVG)
+          </a>
+        </div>
       </div>
     </div>
   );

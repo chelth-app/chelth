@@ -504,6 +504,12 @@ export type RecruitmentTerms = {
   phoneExample: string;
   postalCodeExample: string;
   distanceUnit: "mi" | "km";
+  /** "License" / "Licence" (noun: a professional credential). */
+  license: string;
+  /** "Licenses" / "Licences". */
+  licenses: string;
+  /** "licenses" / "licences" (mid-sentence). */
+  licensesLower: string;
 };
 
 const RECRUITMENT_TERMS: Record<SupportedLocale, RecruitmentTerms> = {
@@ -515,6 +521,9 @@ const RECRUITMENT_TERMS: Record<SupportedLocale, RecruitmentTerms> = {
     phoneExample: "(555) 010-0100",
     postalCodeExample: "78701",
     distanceUnit: "mi",
+    license: "License",
+    licenses: "Licenses",
+    licensesLower: "licenses",
   },
   "en-GB": {
     resume: "CV",
@@ -524,6 +533,9 @@ const RECRUITMENT_TERMS: Record<SupportedLocale, RecruitmentTerms> = {
     phoneExample: "07700 900123",
     postalCodeExample: "SW1A 1AA",
     distanceUnit: "km",
+    license: "Licence",
+    licenses: "Licences",
+    licensesLower: "licences",
   },
 };
 

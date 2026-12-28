@@ -73,11 +73,61 @@ export default async function MyOnboardingPage({
         title="Your application details"
         description={
           <p>
-            Welcome to {organisation.name}. Review what you shared when you applied (
-            {onboarding.reference}) so you do not have to enter it again.
+            Welcome to {organisation.name}. Review what you shared when you applied, so you do not
+            have to enter it again.
           </p>
         }
+        meta={
+          <span className="text-[13px] text-slate-600">
+            Application reference{" "}
+            <span className="font-semibold text-chelth-navy">{onboarding.reference}</span>
+          </span>
+        }
       />
+
+      {/* Next steps from the real onboarding state: no completion score. */}
+      <section aria-labelledby="onboarding-steps" className={WORKER_CARD}>
+        <h2
+          id="onboarding-steps"
+          className={cn("font-display text-[16px] leading-5 font-semibold", INK)}
+        >
+          Your next steps
+        </h2>
+        <ol className="flex flex-col gap-2.5 text-sm text-slate-700">
+          <li className="flex items-start gap-2.5">
+            <StepMark done={onboarding.confirmed_at !== null} />
+            <span>
+              Confirm your details and the name on your profile.
+              <span className="sr-only">
+                {onboarding.confirmed_at !== null ? " Done." : " To do."}
+              </span>
+            </span>
+          </li>
+          {onboarding.declared_credentials.length > 0 ? (
+            <li className="flex items-start gap-2.5">
+              <StepMark
+                done={onboarding.declared_credentials.every((item) => item.credential_id)}
+              />
+              <span>
+                Add the credentials from your application as drafts (
+                {onboarding.declared_credentials.filter((item) => item.credential_id).length} of{" "}
+                {onboarding.declared_credentials.length} added).
+              </span>
+            </li>
+          ) : null}
+          <li className="flex items-start gap-2.5">
+            <StepMark done={false} />
+            <span>
+              Upload evidence and submit each credential. {organisation.name} reviews and verifies
+              it before it counts.
+            </span>
+          </li>
+        </ol>
+        <p className="text-[13px] text-slate-600">
+          Finishing these steps does not by itself make you available for shifts: your agency checks
+          your credentials first.
+        </p>
+      </section>
 
       <WorkerSection
         id="onboarding-details"
@@ -143,7 +193,11 @@ export default async function MyOnboardingPage({
                   >
                     {title}
                   </h3>
-                  {declared.credential_id ? <RefChip tone="neutral">Draft added</RefChip> : null}
+                  {declared.credential_id ? (
+                    <RefChip tone="neutral">Draft added</RefChip>
+                  ) : (
+                    <RefChip tone="neutral">Declared · not verified</RefChip>
+                  )}
                 </div>
                 <p className="text-sm text-slate-700">
                   {[
@@ -238,5 +292,32 @@ export default async function MyOnboardingPage({
         </Link>
       </p>
     </div>
+  );
+}
+
+/** Done / to-do marker for a next step (decorative: the text says which). */
+function StepMark({ done }: { done: boolean }) {
+  return done ? (
+    <span
+      aria-hidden="true"
+      className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-success-soft text-success-indicator"
+    >
+      <svg
+        viewBox="0 0 16 16"
+        className="size-3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="m3.5 8.5 3 3 6-6.5" />
+      </svg>
+    </span>
+  ) : (
+    <span
+      aria-hidden="true"
+      className="mt-0.5 inline-flex size-5 shrink-0 rounded-full border-2 border-[rgba(13,47,66,0.22)]"
+    />
   );
 }

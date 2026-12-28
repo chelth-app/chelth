@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { WorkspaceNavIcon } from "@/components/layout/workspace-nav-icon";
 import {
+  InitialsAvatar,
   REF_TABLE,
   REF_TEXT,
   RefChip,
@@ -10,6 +11,8 @@ import {
   RefPanel,
   RefPanelAction,
 } from "@/components/reference/locked-reference";
+import { buttonSizes, buttonVariants } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { DataTableRegion } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { listDisciplines } from "@/features/credentials";
@@ -25,6 +28,7 @@ import {
 import { todayIsoDate } from "@/lib/domain/shifts";
 import { cn } from "@/lib/utils/cn";
 
+import { LINK_UNAVAILABLE_MESSAGE, publicApplyUrl } from "./_components/public-link";
 import {
   loadRecruitmentPage,
   RecruitmentFrame,
@@ -66,7 +70,7 @@ export default async function RecruitmentOverviewPage({
         <RefPanel title="Get started" titleId="setup-heading">
           <div className="flex flex-col gap-3 px-[5px] pb-1 text-[14px] text-slate-600">
             <p>
-              Setting up creates your application page (unpublished), a standard application form
+              Setting up creates your recruitment page (unpublished), a standard application form
               and default retention settings. Nothing is visible to the public until you publish.
             </p>
             {publishState === "granted" ? (
@@ -103,18 +107,59 @@ export default async function RecruitmentOverviewPage({
   const seriesMax = Math.max(1, ...overview.series.map((point) => point.count));
   const base = recruitmentHref(organisationId);
   const applications = recruitmentHref(organisationId, "/applications");
+  const sharing = recruitmentHref(organisationId, "/sharing");
+  const locale = organisation.locale ?? "en-US";
+  const dayLabel = (iso: string) =>
+    new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
+      new Date(`${iso}T00:00:00Z`),
+    );
+  const publicUrl = publicApplyUrl(page.public_slug);
+  const toReview = overview.pipeline.new ?? 0;
+  // Needs attention: only facts the overview already has (no new analytics).
+  const attention: { key: string; text: string; href: Route; action: string }[] = [
+    ...(!page.is_published
+      ? [
+          {
+            key: "unpublished",
+            text: "Your recruitment page is not published, so applicants cannot apply yet.",
+            href: sharing,
+            action: "Go to Page and sharing",
+          },
+        ]
+      : []),
+    ...(toReview > 0
+      ? [
+          {
+            key: "review",
+            text: `${toReview} new ${toReview === 1 ? "application is" : "applications are"} waiting for review.`,
+            href: `${applications}?status=new` as Route,
+            action: "Review new applications",
+          },
+        ]
+      : []),
+    ...(page.is_published && overview.openJobs === 0
+      ? [
+          {
+            key: "openings",
+            text: "No openings are published. Applicants can still send a general application.",
+            href: recruitmentHref(organisationId, "/jobs"),
+            action: "Go to Openings",
+          },
+        ]
+      : []),
+  ];
 
   return (
     <RecruitmentFrame
       context={context}
       current="overview"
       title="Recruitment"
-      description={<p>Applications, interviews and hires for {organisation.name}.</p>}
+      description={<p>Applications, interviews and hires at {organisation.name}.</p>}
       meta={
         page.is_published ? (
-          <RefChip tone="success">Application page live</RefChip>
+          <RefChip tone="success">Recruitment page live</RefChip>
         ) : (
-          <RefChip tone="neutral">Application page not published</RefChip>
+          <RefChip tone="neutral">Recruitment page not published</RefChip>
         )
       }
     >
@@ -137,6 +182,36 @@ export default async function RecruitmentOverviewPage({
         ))}
       </nav>
 
+      {attention.length > 0 ? (
+        <section
+          aria-labelledby="attention-heading"
+          className="flex flex-col gap-2 rounded-xl border border-[rgba(18,107,103,0.14)] bg-white px-4 py-3"
+        >
+          <h2
+            id="attention-heading"
+            className="font-display text-[15px] font-semibold text-chelth-navy"
+          >
+            Needs attention
+          </h2>
+          <ul className="flex flex-col divide-y divide-[rgba(18,107,103,0.10)]">
+            {attention.map((item) => (
+              <li
+                key={item.key}
+                className="flex flex-col gap-1 py-2 text-[14px] text-slate-700 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <span>{item.text}</span>
+                <Link
+                  href={item.href}
+                  className="inline-flex min-h-11 shrink-0 items-center font-medium text-primary underline underline-offset-4 sm:min-h-9"
+                >
+                  {item.action}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section aria-label="Recruitment summary" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <RefKpiCard
           size="sm"
@@ -155,7 +230,6 @@ export default async function RecruitmentOverviewPage({
           supporting="Not yet decided"
           glyph="people"
           tone="info"
-          href={`${applications}?status=new` as Route}
         />
         <RefKpiCard
           size="sm"
@@ -246,9 +320,9 @@ export default async function RecruitmentOverviewPage({
                 );
               })}
             </svg>
-            <p className="mt-2 flex justify-between text-[12px] text-slate-500">
-              <span>{from}</span>
-              <span>{to}</span>
+            <p className="mt-2 flex justify-between text-[12px] text-slate-600">
+              <span>{dayLabel(from)}</span>
+              <span>{dayLabel(to)}</span>
             </p>
           </div>
         </RefPanel>
@@ -266,8 +340,38 @@ export default async function RecruitmentOverviewPage({
               title="No applications yet."
               description={
                 page.is_published
-                  ? "Share your application page link to start receiving applications."
-                  : "Publish your application page to start receiving applications."
+                  ? "Share your recruitment page link to start receiving applications."
+                  : "Publish your recruitment page to start receiving applications."
+              }
+              action={
+                page.is_published && publicUrl ? (
+                  <span className="flex flex-wrap items-center justify-center gap-2">
+                    <CopyButton value={publicUrl} label="Copy link" copiedLabel="Link copied" />
+                    <Link
+                      href={sharing}
+                      className={cn(
+                        "inline-flex items-center rounded-md font-medium",
+                        buttonVariants.outline,
+                        buttonSizes.sm,
+                      )}
+                    >
+                      Link and QR code
+                    </Link>
+                  </span>
+                ) : page.is_published ? (
+                  <span className="text-sm text-slate-600">{LINK_UNAVAILABLE_MESSAGE}</span>
+                ) : (
+                  <Link
+                    href={sharing}
+                    className={cn(
+                      "inline-flex items-center rounded-md font-medium",
+                      buttonVariants.primary,
+                      buttonSizes.md,
+                    )}
+                  >
+                    Set up and publish your page
+                  </Link>
+                )
               }
             />
           </div>
@@ -295,12 +399,15 @@ export default async function RecruitmentOverviewPage({
                 {overview.recent.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <Link
-                        href={recruitmentHref(organisationId, `/applications/${row.id}`)}
-                        className="font-semibold text-chelth-navy hover:text-primary hover:underline"
-                      >
-                        {row.first_name} {row.last_name}
-                      </Link>
+                      <span className="flex items-center gap-2.5">
+                        <InitialsAvatar name={`${row.first_name} ${row.last_name}`} />
+                        <Link
+                          href={recruitmentHref(organisationId, `/applications/${row.id}`)}
+                          className="font-semibold text-chelth-navy hover:text-primary hover:underline"
+                        >
+                          {row.first_name} {row.last_name}
+                        </Link>
+                      </span>
                     </td>
                     <td>
                       {(row.discipline_key && roleName.get(row.discipline_key)) ??
@@ -309,7 +416,7 @@ export default async function RecruitmentOverviewPage({
                     </td>
                     <td>{row.job_title ?? "General application"}</td>
                     <td>
-                      {new Intl.DateTimeFormat(organisation.locale ?? "en-US", {
+                      {new Intl.DateTimeFormat(locale, {
                         dateStyle: "medium",
                       }).format(new Date(row.submitted_at))}
                     </td>

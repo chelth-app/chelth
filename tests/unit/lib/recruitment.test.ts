@@ -180,6 +180,12 @@ describe("recruitment presentation helpers", () => {
     expect(recruitmentTerms("en-GB").resume).toBe("CV");
     expect(recruitmentTerms("en-GB").postalCode).toBe("Postcode");
     expect(recruitmentTerms(null).postalCode).toBe("ZIP code");
+    // UX1: licence spelling follows the agency's locale on shared journeys.
+    expect(recruitmentTerms("en-US").licenses).toBe("Licenses");
+    expect(recruitmentTerms("en-GB").licenses).toBe("Licences");
+    expect(recruitmentTerms("en-GB").license).toBe("Licence");
+    expect(recruitmentTerms("en-GB").licensesLower).toBe("licences");
+    expect(recruitmentTerms(null).licensesLower).toBe("licenses");
   });
 
   it("slugifies to the public slug pattern", () => {

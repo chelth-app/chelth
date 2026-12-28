@@ -39,7 +39,7 @@ export default async function FormPage({
           description="Set it up from the Recruitment overview."
         />
       ) : (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px] xl:items-start">
           <RefPanel title={`Form version ${latest.version}`} titleId="form-heading">
             <div className="px-[5px] pt-2 pb-2">
               {can(CAPABILITIES.RECRUITMENT_FORMS_MANAGE) === "granted" ? (
@@ -59,14 +59,21 @@ export default async function FormPage({
                   key={version.version}
                   className="flex justify-between gap-3 border-b border-[rgba(18,107,103,0.10)] py-2 last:border-b-0"
                 >
-                  <span className="font-semibold text-chelth-navy">
-                    Version {version.version}
-                    <span className="font-normal text-slate-500">
-                      {" "}
-                      · {version.questions} questions
+                  <span className="flex flex-col">
+                    <span className="font-semibold text-chelth-navy">
+                      Version {version.version}
+                      <span className="font-normal text-slate-600">
+                        {" "}
+                        · {version.questions} {version.questions === 1 ? "question" : "questions"}
+                      </span>
                     </span>
+                    {version.version === latest.version ? (
+                      <span className="text-[12px] text-chelth-teal-dark">
+                        Used for new applications
+                      </span>
+                    ) : null}
                   </span>
-                  <span>{date.format(new Date(version.createdAt))}</span>
+                  <span className="text-right">{date.format(new Date(version.createdAt))}</span>
                 </li>
               ))}
             </ul>

@@ -186,6 +186,18 @@
     text-size-adjust: 100%;
   }
 
+  /*
+   * Worker shell (P0-E9-4A.3-UX1A): keyboard focus and in-page scrolling keep
+   * controls clear of the sticky header and the fixed bottom navigation
+   * (WCAG 2.2 SC 2.4.11). Tabbing otherwise left a control entirely under the
+   * bar, because the browser treats it as already in view. The navigation
+   * itself is unchanged.
+   */
+  html:has(nav[aria-label="Worker"]) {
+    scroll-padding-top: 5rem;
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }

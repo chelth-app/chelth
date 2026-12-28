@@ -206,9 +206,10 @@ export function FormBuilder({
     <form action={action} className="flex flex-col gap-6" noValidate>
       <input type="hidden" name="organisationId" value={organisationId} />
       <input type="hidden" name="definition" value={JSON.stringify(assembled.candidate)} />
-      <p className="text-sm text-slate-600">
-        You are editing version {version}. Saving creates a new version. Applications already
-        started keep the version they began with.
+      <p className="rounded-md border border-[rgba(18,107,103,0.14)] bg-white px-3 py-2.5 text-sm text-slate-700">
+        You are editing version {version}. Saving creates version {version + 1}, which new
+        applications use straight away. Applications already started keep the version they began
+        with, and earlier versions are never changed.
       </p>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -315,17 +316,58 @@ export function FormBuilder({
           return (
             <div
               key={question.key}
-              className="grid gap-3 rounded-lg border border-[rgba(18,107,103,0.14)] bg-white p-3 md:grid-cols-[1fr_200px]"
+              className="grid gap-3 rounded-lg border border-[rgba(18,107,103,0.14)] bg-white p-4 md:grid-cols-[1fr_220px]"
             >
+              {/* Card header: number, reorder and remove. Button names come from
+                  their text (not aria-label), so "Question N" labels only the
+                  question text field. */}
+              <div className="-mx-4 -mt-1 flex items-center gap-2 border-b border-[rgba(18,107,103,0.10)] px-4 pb-2.5 md:col-span-2">
+                <span
+                  id={`${question.key}-number`}
+                  className="flex-1 font-display text-[15px] font-semibold text-chelth-navy"
+                >
+                  Question {index + 1}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-11 px-0 sm:w-9"
+                  onClick={() => move(index, -1)}
+                  disabled={index === 0}
+                >
+                  <span aria-hidden="true">↑</span>
+                  <span className="sr-only">Move up, question {index + 1}</span>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-11 px-0 sm:w-9"
+                  onClick={() => move(index, 1)}
+                  disabled={index === questions.length - 1}
+                >
+                  <span aria-hidden="true">↓</span>
+                  <span className="sr-only">Move down, question {index + 1}</span>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setQuestions((current) => current.filter((_, i) => i !== index))}
+                >
+                  Remove<span className="sr-only"> question {index + 1}</span>
+                </Button>
+              </div>
               <div className="flex flex-col gap-1.5">
                 <label
+                  id={`${question.key}-label-text`}
                   htmlFor={`${question.key}-label`}
                   className="text-sm font-medium text-foreground"
                 >
-                  Question {index + 1}
+                  Question text
                 </label>
                 <Input
                   id={`${question.key}-label`}
+                  aria-labelledby={`${question.key}-number ${question.key}-label-text`}
+                  placeholder="For example: Can you cover weekend day shifts?"
                   aria-describedby={blocked || warnings.length > 0 ? screeningId : undefined}
                   aria-invalid={blocked ? true : undefined}
                   value={question.label}
@@ -439,41 +481,19 @@ export function FormBuilder({
                   </p>
                 </div>
               ) : null}
-              <div className="flex flex-wrap items-center gap-3 md:col-span-2">
-                <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+              <div className="md:col-span-2">
+                <label className="flex min-h-11 w-fit items-center gap-2.5 text-sm text-foreground sm:min-h-9">
                   <input
                     type="checkbox"
-                    className="size-4"
+                    className="size-4 accent-[#00666c]"
                     checked={question.required}
                     onChange={(event) => update(index, { required: event.target.checked })}
                   />
                   Required
+                  <span className="text-slate-600">
+                    {question.required ? "· applicants must answer" : "· optional for applicants"}
+                  </span>
                 </label>
-                <span className="ml-auto flex flex-wrap gap-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => move(index, -1)}
-                    disabled={index === 0}
-                  >
-                    Move up
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => move(index, 1)}
-                    disabled={index === questions.length - 1}
-                  >
-                    Move down
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setQuestions((current) => current.filter((_, i) => i !== index))}
-                  >
-                    Remove
-                  </Button>
-                </span>
               </div>
             </div>
           );
@@ -499,7 +519,7 @@ export function FormBuilder({
             ])
           }
         >
-          Add question
+          <span aria-hidden="true">+</span> Add question
         </Button>
       </fieldset>
 
@@ -517,6 +537,9 @@ export function FormBuilder({
         <SubmitButton className="w-fit" disabled={!assembled.result.success || blockedCount > 0}>
           Save as new version
         </SubmitButton>
+        <p className="text-[13px] text-slate-600">
+          New applications use the saved version immediately while your page is published.
+        </p>
         <FormAlert
           state={state}
           successMessage={state?.ok ? `Saved as version ${state.data.version}.` : undefined}

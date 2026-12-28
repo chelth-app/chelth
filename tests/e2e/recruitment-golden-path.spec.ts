@@ -6,7 +6,11 @@ import { markApplicantUploadsClean, markUploadsClean } from "../support/scanner"
 import { generateTotp } from "../support/totp";
 import { createStaffingWorld, ensureStepUp, isoDay, type StaffingWorld } from "./staffing-fixture";
 import {
+  atViewport,
+  expectControlsClearOfBottomNav,
   expectNoPageOverflow,
+  openApplicantSection,
+  openRecruitmentSection,
   openWorkspaceSection,
   qaScreenshot,
   requireRecruitmentIntake,
@@ -128,7 +132,7 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await page.goto(`${base}/recruitment`);
     await stepUpIfAsked(page, world);
     await page.getByRole("button", { name: "Set up recruitment" }).click();
-    await page.getByRole("link", { name: "Page and sharing" }).click();
+    await openRecruitmentSection(page, "Page and sharing");
     await stepUpIfAsked(page, world);
     await page.getByLabel("Headline").fill("Clinical roles across the harbor");
     await page.getByLabel("Privacy notice").fill(PRIVACY);
@@ -162,16 +166,19 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await expect
       .poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth), AFTER_ACTION)
       .toBeGreaterThan(0);
-    const retention = page.getByRole("region", { name: "Retention preview", exact: true });
-    await expect(retention).toContainText("nothing is deleted");
     await page.getByRole("button", { name: "Publish page" }).click();
     await expect(page.getByRole("button", { name: "Unpublish page" })).toBeVisible(AFTER_ACTION);
     slug = await page.getByLabel("Page address").inputValue();
     await expectAccessible(page);
     await qaScreenshot(page, "e94a3r1-branding");
 
+    // Retention lives in Recruitment settings, apart from branding (UX1).
+    await openRecruitmentSection(page, "Settings");
+    const retention = page.getByRole("region", { name: "Retention preview", exact: true });
+    await expect(retention).toContainText("nothing is deleted");
+
     // ---- Form safeguards ----------------------------------------------------
-    await page.getByRole("link", { name: "Application form" }).click();
+    await openRecruitmentSection(page, "Application form");
     await page.getByRole("button", { name: "Add question" }).click();
     await page.getByLabel("Question 1").fill("What is your bank account number?");
     await expect(page.getByText(/asks for bank account details/).first()).toBeVisible();
@@ -185,7 +192,7 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await qaScreenshot(page, "e94a3r1-form-safeguards");
 
     // ---- Opening ---------------------------------------------------------------
-    await page.getByRole("link", { name: "Openings" }).click();
+    await openRecruitmentSection(page, "Openings");
     await page.getByRole("link", { name: "New opening" }).click();
     await page.getByLabel("Title").fill("Certified Nursing Assistant Days");
     await page.getByLabel("Role").selectOption({ label: "Certified Nursing Assistant (CNA)" });
@@ -283,13 +290,13 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await page.getByLabel("Move to").selectOption("shortlisted");
     await page.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Shortlisted", { exact: true }).first()).toBeVisible(AFTER_ACTION);
-    await page.getByRole("tab", { name: /Notes/ }).click();
+    await openApplicantSection(page, /Notes/);
     await page.getByLabel("Add a note").fill("Fictional note: strong weekend availability.");
     await page.getByRole("button", { name: "Add note" }).click();
     await expect(page.getByText("Fictional note: strong weekend availability.")).toBeVisible(
       AFTER_ACTION,
     );
-    await page.getByRole("tab", { name: /Interviews/ }).click();
+    await openApplicantSection(page, /Interviews/);
     await page.getByText("Schedule an interview", { exact: true }).click();
     await page.getByLabel("Date and time").fill(`${isoDay(2)}T10:00`);
     await page.getByLabel("Method").selectOption({ label: "Phone" });
@@ -300,7 +307,7 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await expect(page.getByText("Conditional offer", { exact: true }).first()).toBeVisible(
       AFTER_ACTION,
     );
-    await page.getByRole("tab", { name: "Offers" }).click();
+    await openApplicantSection(page, "Offers");
     await page.getByText("Record a conditional offer", { exact: true }).click();
     await page.getByLabel("Expected start").fill(isoDay(10));
     await page.getByLabel("Conditions").fill("Subject to credential verification.");
@@ -328,6 +335,11 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await expect(worker.getByText("Fictional note")).toHaveCount(0);
     await expect(worker.getByText("Subject to credential verification.")).toHaveCount(0);
     await expectAccessible(worker);
+    // Phones: every onboarding control scrolls clear of the fixed worker
+    // navigation, and keyboard focus never lands under it (P0-E9-4A.3-UX1A).
+    await atViewport(worker, { width: 390, height: 844 }, () =>
+      expectControlsClearOfBottomNav(worker, "Worker"),
+    );
     await qaScreenshot(worker, "e94a3r1-onboarding");
     await worker.getByLabel(/Use “Rosa Diaz”/).check();
     await worker.getByRole("button", { name: "Confirm my details" }).click();
@@ -470,7 +482,7 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await expect(page.getByRole("button", { name: "Delete applicant data" })).toHaveCount(0);
 
     // The retention preview counts it under legal hold, deletes nothing.
-    await page.goto(`${base}/recruitment/sharing`);
+    await page.goto(`${base}/recruitment/settings`);
     const preview = page.getByRole("list", { name: "Retention preview" });
     await expect(
       preview.getByRole("listitem").filter({ hasText: "Under legal hold" }),

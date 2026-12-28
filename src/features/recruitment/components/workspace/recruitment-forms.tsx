@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import { FormAlert, fieldErrorsFor } from "@/components/forms/form-alert";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { IssuedInviteLink } from "@/components/shared/issued-invite-link";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -135,113 +136,167 @@ export type PageSettingsValues = {
 export function PageSettingsForm({
   organisationId,
   page,
+  colourWord = "colour",
+  privacyVersion,
 }: {
   organisationId: string;
   page: PageSettingsValues;
+  /** "colour" (en-GB) or "color" (en-US), from the organisation's locale. */
+  colourWord?: "colour" | "color";
+  /** The saved privacy notice version, for the collapsed phone summary. */
+  privacyVersion?: number;
 }) {
   const [state, action] = useActionState(savePageAction, null);
+  const legend = "font-display text-[15px] font-semibold text-chelth-navy";
+  // Phones (UX1A): two collapsible groups inside the one form, so the save
+  // boundary is unchanged. A group starts open while it has nothing saved.
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-2" noValidate>
+    <form
+      action={action}
+      // Submitted inside a transition (UX1A) so a refused save keeps what was
+      // typed: React resets a form after its action runs, which threw away
+      // unsaved edits whenever validation failed. The action attribute stays
+      // for submission without JavaScript; pending state still reaches the
+      // submit button through useFormStatus.
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        startTransition(() => action(data));
+      }}
+      className="flex flex-col gap-6"
+      noValidate
+    >
       <Hidden values={{ organisationId }} />
-      <FormField
-        id="page-slug"
-        label="Page address"
-        required
-        description={
-          page.isPublished
-            ? "Unpublish the page before changing its address, so shared links keep working."
-            : "Lowercase letters, numbers and hyphens. Used in /apply/…"
-        }
-        errors={fieldErrorsFor(state, "publicSlug")}
+      <MobileDisclosure
+        label="Headline, address and contact"
+        defaultOpen={!page.headline && !page.introduction}
+        summary={page.headline ?? "No headline yet."}
       >
-        <Input
-          name="publicSlug"
-          defaultValue={page.publicSlug}
-          maxLength={63}
-          readOnly={page.isPublished}
-        />
-      </FormField>
-      <FormField
-        id="page-accent"
-        label="Accent colour"
-        description="A dark hex colour such as #0f4c5c. Low-contrast colours fall back to Chelth teal."
-        errors={fieldErrorsFor(state, "accentColor")}
-      >
-        <Input
-          name="accentColor"
-          defaultValue={page.accentColor ?? ""}
-          maxLength={7}
-          placeholder="#00666c"
-        />
-      </FormField>
-      <FormField
-        id="page-headline"
-        label="Headline"
-        className="md:col-span-2"
-        errors={fieldErrorsFor(state, "headline")}
-      >
-        <Input name="headline" defaultValue={page.headline ?? ""} maxLength={120} />
-      </FormField>
-      <FormField
-        id="page-intro"
-        label="Introduction"
-        className="md:col-span-2"
-        errors={fieldErrorsFor(state, "introduction")}
-      >
-        <Textarea
-          name="introduction"
-          rows={4}
-          defaultValue={page.introduction ?? ""}
-          maxLength={2000}
-        />
-      </FormField>
-      <FormField
-        id="page-email"
-        label="Contact email"
-        errors={fieldErrorsFor(state, "contactEmail")}
-      >
-        <Input
-          name="contactEmail"
-          type="email"
-          defaultValue={page.contactEmail ?? ""}
-          maxLength={320}
-        />
-      </FormField>
-      <FormField
-        id="page-phone"
-        label="Contact phone"
-        errors={fieldErrorsFor(state, "contactPhone")}
-      >
-        <Input
-          name="contactPhone"
-          type="tel"
-          defaultValue={page.contactPhone ?? ""}
-          maxLength={40}
-        />
-      </FormField>
-      <div className="md:col-span-2">
-        <Check
-          name="showContact"
-          label="Show the contact details on the public page"
-          defaultChecked={page.showContact}
-        />
-      </div>
-      <FormField
-        id="page-privacy"
+        <div className="flex flex-col gap-6">
+          <fieldset className="grid gap-4">
+            <legend className={`${legend} mb-3`}>What applicants see first</legend>
+            <FormField
+              id="page-headline"
+              label="Headline"
+              description="One short line, for example: Nursing and care roles across the region."
+              errors={fieldErrorsFor(state, "headline")}
+            >
+              <Input name="headline" defaultValue={page.headline ?? ""} maxLength={120} />
+            </FormField>
+            <FormField
+              id="page-intro"
+              label="Introduction"
+              description="A few sentences about working with your agency. Shown under the headline."
+              errors={fieldErrorsFor(state, "introduction")}
+            >
+              <Textarea
+                name="introduction"
+                rows={4}
+                defaultValue={page.introduction ?? ""}
+                maxLength={2000}
+              />
+            </FormField>
+          </fieldset>
+          <fieldset className="grid gap-4 md:grid-cols-2">
+            <legend className={`${legend} mb-3`}>Address and {colourWord}</legend>
+            <FormField
+              id="page-slug"
+              label="Page address"
+              required
+              description={
+                page.isPublished
+                  ? "Unpublish the page before changing its address, so shared links keep working."
+                  : "Lowercase letters, numbers and hyphens. Used in /apply/…"
+              }
+              errors={fieldErrorsFor(state, "publicSlug")}
+            >
+              <Input
+                name="publicSlug"
+                defaultValue={page.publicSlug}
+                maxLength={63}
+                readOnly={page.isPublished}
+              />
+            </FormField>
+            <FormField
+              id="page-accent"
+              label={`Accent ${colourWord}`}
+              description={`A dark hex ${colourWord} such as #0f4c5c. If white text would be hard to read on it, the page uses Chelth teal instead; your saved ${colourWord} is kept.`}
+              errors={fieldErrorsFor(state, "accentColor")}
+            >
+              <Input
+                name="accentColor"
+                defaultValue={page.accentColor ?? ""}
+                maxLength={7}
+                placeholder="#00666c"
+              />
+            </FormField>
+          </fieldset>
+          <fieldset className="grid gap-4 md:grid-cols-2">
+            <legend className={`${legend} mb-3`}>Contact details</legend>
+            <FormField
+              id="page-email"
+              label="Contact email"
+              errors={fieldErrorsFor(state, "contactEmail")}
+            >
+              <Input
+                name="contactEmail"
+                type="email"
+                autoComplete="email"
+                defaultValue={page.contactEmail ?? ""}
+                maxLength={320}
+              />
+            </FormField>
+            <FormField
+              id="page-phone"
+              label="Contact phone"
+              errors={fieldErrorsFor(state, "contactPhone")}
+            >
+              <Input
+                name="contactPhone"
+                type="tel"
+                autoComplete="tel"
+                defaultValue={page.contactPhone ?? ""}
+                maxLength={40}
+              />
+            </FormField>
+            <div className="md:col-span-2">
+              <Check
+                name="showContact"
+                label="Show the contact details on the public page"
+                defaultChecked={page.showContact}
+              />
+            </div>
+          </fieldset>
+        </div>
+      </MobileDisclosure>
+      <MobileDisclosure
         label="Privacy notice"
-        required
-        className="md:col-span-2"
-        description="Shown to applicants before they start and when they submit. Required to publish. Changing it creates a new notice version."
-        errors={fieldErrorsFor(state, "privacyNotice")}
+        defaultOpen={!page.privacyNotice}
+        summary={
+          page.privacyNotice
+            ? `Saved${privacyVersion ? ` (version ${privacyVersion})` : ""}. Shown to applicants before they start and when they submit.`
+            : undefined
+        }
       >
-        <Textarea
-          name="privacyNotice"
-          rows={8}
-          defaultValue={page.privacyNotice ?? ""}
-          maxLength={8000}
-        />
-      </FormField>
-      <div className="flex flex-col gap-2 md:col-span-2">
+        <fieldset className="grid gap-4">
+          <legend className={`${legend} mb-3 max-md:sr-only`}>Privacy</legend>
+          <FormField
+            id="page-privacy"
+            label="Privacy notice"
+            required
+            description="Shown to applicants before they start and when they submit. Required to publish. Changing it creates a new notice version."
+            errors={fieldErrorsFor(state, "privacyNotice")}
+          >
+            <Textarea
+              name="privacyNotice"
+              rows={8}
+              defaultValue={page.privacyNotice ?? ""}
+              maxLength={8000}
+            />
+          </FormField>
+        </fieldset>
+      </MobileDisclosure>
+      <div className="flex flex-col gap-2">
         <SubmitButton className="w-fit">Save page</SubmitButton>
         <FormAlert state={state} successMessage="Page saved." />
       </div>
@@ -260,7 +315,7 @@ export function RetentionForm({
 }) {
   const [state, action] = useActionState(saveRetentionAction, null);
   return (
-    <form action={action} className="flex flex-col gap-4 sm:flex-row sm:items-end" noValidate>
+    <form action={action} className="grid gap-4 sm:grid-cols-2" noValidate>
       <Hidden values={{ organisationId }} />
       <FormField
         id="retention-unsuccessful"
@@ -284,7 +339,7 @@ export function RetentionForm({
       >
         <Input name="draftDays" type="number" min={1} max={90} defaultValue={draftDays} />
       </FormField>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 sm:col-span-2">
         <SubmitButton variant="outline" className="w-fit">
           Save retention
         </SubmitButton>
@@ -550,8 +605,9 @@ export function TransitionForm({
           label="Email the applicant that their application is not progressing"
         />
       ) : null}
+      {/* Secondary (UX1A): the stage's own next action is the page's primary. */}
       <SubmitButton
-        variant={toStatus === "rejected" ? "danger" : "primary"}
+        variant={toStatus === "rejected" ? "danger" : "outline"}
         className="w-fit"
         size="sm"
       >
@@ -856,7 +912,12 @@ export function HireForm({
   organisationId,
   applicationId,
   converted,
-}: Ids & { converted: boolean }) {
+  emphasis = "primary",
+}: Ids & {
+  converted: boolean;
+  /** Visual weight only (UX1A): "outline" while hiring is not the stage's next step. */
+  emphasis?: "primary" | "outline";
+}) {
   const [state, action] = useActionState(hireApplicantAction, null);
   const outcome = state?.ok ? state.data : null;
   return (
@@ -915,7 +976,7 @@ export function HireForm({
             unverified until your compliance team checks them, and they cannot be assigned to shifts
             until they are eligible.
           </p>
-          <SubmitButton className="w-fit" size="sm">
+          <SubmitButton className="w-fit" size="sm" variant={emphasis}>
             Hire and send invitation
           </SubmitButton>
         </form>

@@ -4,7 +4,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { markApplicantUploadsClean } from "../support/scanner";
 import {
   adminWithVerifiedAgency,
+  atViewport,
   expectNoPageOverflow,
+  openApplicantSection,
+  openRecruitmentSection,
   openWorkspaceSection,
   qaScreenshot,
   requireRecruitmentIntake,
@@ -49,11 +52,11 @@ test.describe("recruitment", () => {
     await openWorkspaceSection(page, "Recruitment");
     await expect(page.getByRole("heading", { level: 1, name: "Recruitment" })).toBeVisible();
     await page.getByRole("button", { name: "Set up recruitment" }).click();
-    await expect(page.getByText("Application page not published")).toBeVisible();
+    await expect(page.getByText("Recruitment page not published")).toBeVisible();
     await expectAccessible(page);
 
     // ---- Page: privacy notice is required to publish --------------------------
-    await page.getByRole("link", { name: "Page and sharing" }).click();
+    await openRecruitmentSection(page, "Page and sharing");
     await page.getByRole("button", { name: "Publish page" }).click();
     await expect(page.locator("p[role=alert]")).toContainText(/privacy notice/i);
     await page.getByLabel("Headline").fill("Nursing roles across the metro");
@@ -68,7 +71,7 @@ test.describe("recruitment", () => {
     await qaScreenshot(page, "e94a3-page-and-sharing");
 
     // ---- Opening ---------------------------------------------------------------
-    await page.getByRole("link", { name: "Openings" }).click();
+    await openRecruitmentSection(page, "Openings");
     await page.getByRole("link", { name: "New opening" }).click();
     await page.getByLabel("Title").fill("Registered Nurse Nights");
     await expect(page.getByLabel("Link name")).toHaveValue("registered-nurse-nights");
@@ -81,6 +84,25 @@ test.describe("recruitment", () => {
     await page.getByRole("button", { name: "Publish" }).click();
     await expect(page.getByText("Published", { exact: true }).first()).toBeVisible();
     await expectAccessible(page);
+
+    // The Openings list follows the width it actually has, not the viewport
+    // (P0-E9-4A.3-UX1A): cards beside the sidebar at 1024 px, the table at 1440 px.
+    // (The opening's own page has no section row: go to the list directly.)
+    await page.goto(`${organisationPath}/recruitment/jobs`);
+    const openingsCards = page.getByRole("list", { name: "Openings" });
+    const openingsTable = page.getByRole("region", { name: "Openings table" });
+    await atViewport(page, { width: 1024, height: 768 }, async () => {
+      await expect(openingsCards).toBeVisible();
+      await expect(openingsTable).toBeHidden();
+      await expect(
+        openingsCards.getByRole("link", { name: "Registered Nurse Nights" }),
+      ).toBeVisible();
+      await expectNoPageOverflow(page);
+    });
+    await atViewport(page, { width: 1440, height: 900 }, async () => {
+      await expect(openingsTable).toBeVisible();
+      await expect(openingsCards).toBeHidden();
+    });
 
     // ---- Applicant (separate, signed-out browser) ------------------------------
     const applicantEmail = uniqueEmail("e2e-applicant");
@@ -119,6 +141,13 @@ test.describe("recruitment", () => {
     await expect(applicant.getByRole("heading", { level: 2, name: "Experience" })).toBeVisible();
     await applicant.getByLabel("Professional role").selectOption({ index: 1 });
     await applicant.getByLabel("Years of experience").fill("6");
+    // Draft protection: leaving a step with unsaved edits asks first, and
+    // staying keeps what was typed.
+    await applicant.getByRole("button", { name: "← Back to About you" }).click();
+    await expect(applicant.getByRole("alert").filter({ hasText: "not saved yet" })).toBeVisible();
+    await applicant.getByRole("button", { name: "Stay on this step" }).click();
+    await expect(applicant.getByRole("heading", { level: 2, name: "Experience" })).toBeVisible();
+    await expect(applicant.getByLabel("Years of experience")).toHaveValue("6");
     await applicant.getByRole("button", { name: "Save and continue" }).click();
 
     await expect(applicant.getByRole("heading", { level: 2, name: "Background" })).toBeVisible();
@@ -169,10 +198,34 @@ test.describe("recruitment", () => {
 
     // ---- Recruiter pipeline ----------------------------------------------------
     await page.goto(`${organisationPath}/recruitment/applications`);
-    const row = page.getByRole("row").filter({ hasText: "Riley Chen" });
+    // Desktop shows a table row; phones and tablets show one card per applicant.
+    const row = page
+      .getByRole("row")
+      .or(page.getByRole("list", { name: "Applications" }).getByRole("listitem"))
+      .filter({ hasText: "Riley Chen" });
     await expect(row).toContainText("New");
     await expect(row).toContainText("Registered Nurse Nights");
     await expectAccessible(page);
+    // Applications follow the list's own width too (P0-E9-4A.3-UX1A): at
+    // 1024 px each applicant is a card with name, reference, role, opening,
+    // date, recruiter and status; at 1440 px the table.
+    const applicationCards = page.getByRole("list", { name: "Applications" });
+    const applicationsTable = page.getByRole("region", { name: "Applications table" });
+    await atViewport(page, { width: 1024, height: 768 }, async () => {
+      await expect(applicationsTable).toBeHidden();
+      const card = applicationCards.getByRole("listitem").filter({ hasText: "Riley Chen" });
+      await expect(card.getByText(reference)).toBeVisible();
+      await expect(card.getByText("Registered Nurse Nights")).toBeVisible();
+      await expect(card.getByText(/^Submitted /)).toBeVisible();
+      await expect(card.getByText("No recruiter")).toBeVisible();
+      // The status chip moves to its own column at this width (one copy is hidden).
+      await expect(card.getByText("New", { exact: true }).filter({ visible: true })).toHaveCount(1);
+      await expectNoPageOverflow(page);
+    });
+    await atViewport(page, { width: 1440, height: 900 }, async () => {
+      await expect(applicationsTable).toBeVisible();
+      await expect(applicationCards).toBeHidden();
+    });
     await page.getByLabel("Search").fill("nobody-matches");
     await page.getByRole("button", { name: "Apply filters" }).click();
     await expect(page.getByText("No applications match these filters.")).toBeVisible();
@@ -186,18 +239,31 @@ test.describe("recruitment", () => {
     await page.getByLabel("Move to").selectOption("shortlisted");
     await page.getByRole("button", { name: "Update status" }).click();
     await expect(page.getByText("Shortlisted", { exact: true }).first()).toBeVisible();
-    await page.getByRole("tab", { name: /Notes/ }).click();
+    // The stage sets the primary action (P0-E9-4A.3-UX1A): it opens the
+    // Interviews section. Final hiring stays available, in its own panel.
+    await page.getByRole("link", { name: "Schedule interview" }).click();
+    await expect(page.getByRole("tab", { name: /^Interviews/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByRole("tab", { name: /^Interviews/ })).toBeFocused();
+    await expect(
+      page.getByRole("region", { name: /^Final hiring decision/ }).getByRole("button", {
+        name: "Hire and send invitation",
+      }),
+    ).toBeVisible();
+    await openApplicantSection(page, /Notes/);
     await page.getByLabel("Add a note").fill("Strong night-shift experience.");
     await page.getByRole("button", { name: "Add note" }).click();
     await expect(page.getByText("Strong night-shift experience.")).toBeVisible();
 
     // The file opens only once the scanner has cleared it.
-    await page.getByRole("tab", { name: /Documents/ }).click();
+    await openApplicantSection(page, /Documents/);
     await expect(page.getByText("Checking file")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Open riley-chen/ })).toHaveCount(0);
     expect(await markApplicantUploadsClean(applicantEmail)).toBe(1);
     await page.reload();
-    await page.getByRole("tab", { name: /Documents/ }).click();
+    await openApplicantSection(page, /Documents/);
     // The audited gate mints a 60-second signed URL; the browser fetches the file from it.
     const applicationPath = new URL(page.url()).pathname;
     const [signedResponse] = await Promise.all([
@@ -214,7 +280,7 @@ test.describe("recruitment", () => {
     await page.reload();
     await expect(page.getByText("Hired", { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/Worker invitation pending/)).toBeVisible();
-    await page.getByRole("tab", { name: "Activity" }).click();
+    await openApplicantSection(page, "Activity");
     await expect(page.getByText("Hired: worker invitation sent")).toBeVisible();
     // Selecting the right-most tab scrolls only the tab row: the panel's
     // text starts inside the Applicant panel, never clipped at its left

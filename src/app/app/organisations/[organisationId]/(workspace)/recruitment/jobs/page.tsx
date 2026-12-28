@@ -87,67 +87,134 @@ export default async function JobsPage({
         <EmptyState
           headingLevel={2}
           title={status ? "No openings with this status." : "No openings yet."}
-          description="Applicants can still send a general application from your application page."
+          description="Applicants can still send a general application from your recruitment page."
         />
       ) : (
-        <div className={cn(REF_CARD_FROSTED, "overflow-hidden")}>
-          <DataTableRegion
-            aria-label="Openings table"
-            className="rounded-none border-0 bg-transparent"
-          >
-            <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left">
-              <thead className="text-[12.5px] font-semibold text-chelth-navy [&_th]:h-[47px] [&_th]:border-b [&_th]:border-chelth-border/55 [&_th]:bg-[color-mix(in_srgb,var(--chelth-mint-mist)_45%,#eef4f8)] [&_th]:px-3">
-                <tr>
-                  <th scope="col" className="pl-4">
-                    Opening
-                  </th>
-                  <th scope="col">Role</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Closes</th>
-                  <th scope="col">Applications</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody className="text-[13.5px] text-slate-600 [&_td]:h-[56px] [&_td]:border-b [&_td]:border-chelth-border/45 [&_td]:px-3 [&_th]:border-b [&_th]:border-chelth-border/45 [&_tr:last-child>*]:border-b-0">
-                {jobs.map((job) => (
-                  <tr key={job.id} className="hover:bg-surface-muted/50">
-                    <th scope="row" className="pl-4 font-normal">
-                      <Link
-                        href={recruitmentHref(organisationId, `/jobs/${job.id}`)}
-                        className="text-[14px] font-semibold text-chelth-navy hover:text-primary hover:underline"
-                      >
-                        {job.title}
-                      </Link>
+        // Layout follows the list's own width (P0-E9-4A.3-UX1A), not the
+        // viewport: stacked cards below 600 px, a columned card row from
+        // 600 px, the table from 880 px.
+        <div className="@container/jobs">
+          <ul aria-label="Openings" className="flex flex-col gap-2.5 @min-[880px]/jobs:hidden">
+            {jobs.map((job) => {
+              const role = (job.discipline_key && roleName.get(job.discipline_key)) ?? "Any role";
+              const types = job.employment_types
+                .map((type) => EMPLOYMENT_TYPE_LABELS[type])
+                .join(", ");
+              return (
+                <li
+                  key={job.id}
+                  className={cn(
+                    REF_CARD_FROSTED,
+                    "grid grid-cols-[minmax(0,1fr)] gap-1.5 px-4 py-3.5",
+                    "@min-[600px]/jobs:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto] @min-[600px]/jobs:items-center @min-[600px]/jobs:gap-x-4",
+                  )}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                    <Link
+                      href={recruitmentHref(organisationId, `/jobs/${job.id}`)}
+                      className="min-w-0 text-[15px] leading-5 font-semibold break-words text-chelth-navy hover:text-primary"
+                    >
+                      {job.title}
+                    </Link>
+                    <RefChip
+                      tone={JOB_STATUS_TONES[job.status]}
+                      className="font-normal @min-[600px]/jobs:hidden"
+                    >
+                      {JOB_STATUS_LABELS[job.status]}
+                    </RefChip>
+                  </div>
+                  <p className="text-[13.5px] leading-5 text-slate-700 @min-[600px]/jobs:flex @min-[600px]/jobs:flex-col">
+                    {role}
+                    {types ? (
+                      <span className="text-slate-600 @min-[600px]/jobs:text-[12.5px]">
+                        <span className="@min-[600px]/jobs:hidden"> · </span>
+                        {types}
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="flex flex-wrap gap-x-3 text-[12.5px] text-slate-600 @min-[600px]/jobs:flex-col">
+                    <span>
+                      {job.closes_on
+                        ? `Closes ${date.format(new Date(`${job.closes_on}T00:00:00Z`))}`
+                        : "No closing date"}
+                    </span>
+                    <Link
+                      href={recruitmentHref(organisationId, `/applications?job=${job.id}`)}
+                      className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 sm:min-h-0"
+                    >
+                      {job.applicationCount}{" "}
+                      {job.applicationCount === 1 ? "application" : "applications"}
+                    </Link>
+                  </p>
+                  <RefChip
+                    tone={JOB_STATUS_TONES[job.status]}
+                    className="justify-self-end font-normal @max-[599px]/jobs:hidden"
+                  >
+                    {JOB_STATUS_LABELS[job.status]}
+                  </RefChip>
+                </li>
+              );
+            })}
+          </ul>
+          <div className={cn(REF_CARD_FROSTED, "overflow-hidden @max-[879px]/jobs:hidden")}>
+            <DataTableRegion
+              aria-label="Openings table"
+              className="rounded-none border-0 bg-transparent"
+            >
+              <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left">
+                <thead className="text-[12.5px] font-semibold text-chelth-navy [&_th]:h-[47px] [&_th]:border-b [&_th]:border-chelth-border/55 [&_th]:bg-[color-mix(in_srgb,var(--chelth-mint-mist)_45%,#eef4f8)] [&_th]:px-3">
+                  <tr>
+                    <th scope="col" className="pl-4">
+                      Opening
                     </th>
-                    <td>
-                      {(job.discipline_key && roleName.get(job.discipline_key)) ?? "Any role"}
-                    </td>
-                    <td>
-                      {job.employment_types
-                        .map((type) => EMPLOYMENT_TYPE_LABELS[type])
-                        .join(", ") || "—"}
-                    </td>
-                    <td>
-                      {job.closes_on ? date.format(new Date(`${job.closes_on}T00:00:00Z`)) : "—"}
-                    </td>
-                    <td>
-                      <Link
-                        href={recruitmentHref(organisationId, `/applications?job=${job.id}`)}
-                        className="tabular-nums hover:text-primary hover:underline"
-                      >
-                        {job.applicationCount}
-                      </Link>
-                    </td>
-                    <td>
-                      <RefChip tone={JOB_STATUS_TONES[job.status]} className="font-normal">
-                        {JOB_STATUS_LABELS[job.status]}
-                      </RefChip>
-                    </td>
+                    <th scope="col">Role</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Closes</th>
+                    <th scope="col">Applications</th>
+                    <th scope="col">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </DataTableRegion>
+                </thead>
+                <tbody className="text-[13.5px] text-slate-600 [&_td]:h-[56px] [&_td]:border-b [&_td]:border-chelth-border/45 [&_td]:px-3 [&_th]:border-b [&_th]:border-chelth-border/45 [&_tr:last-child>*]:border-b-0">
+                  {jobs.map((job) => (
+                    <tr key={job.id} className="hover:bg-surface-muted/50">
+                      <th scope="row" className="pl-4 font-normal">
+                        <Link
+                          href={recruitmentHref(organisationId, `/jobs/${job.id}`)}
+                          className="text-[14px] font-semibold text-chelth-navy hover:text-primary hover:underline"
+                        >
+                          {job.title}
+                        </Link>
+                      </th>
+                      <td>
+                        {(job.discipline_key && roleName.get(job.discipline_key)) ?? "Any role"}
+                      </td>
+                      <td>
+                        {job.employment_types
+                          .map((type) => EMPLOYMENT_TYPE_LABELS[type])
+                          .join(", ") || "—"}
+                      </td>
+                      <td>
+                        {job.closes_on ? date.format(new Date(`${job.closes_on}T00:00:00Z`)) : "—"}
+                      </td>
+                      <td>
+                        <Link
+                          href={recruitmentHref(organisationId, `/applications?job=${job.id}`)}
+                          className="tabular-nums hover:text-primary hover:underline"
+                        >
+                          {job.applicationCount}
+                        </Link>
+                      </td>
+                      <td>
+                        <RefChip tone={JOB_STATUS_TONES[job.status]} className="font-normal">
+                          {JOB_STATUS_LABELS[job.status]}
+                        </RefChip>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataTableRegion>
+          </div>
         </div>
       )}
     </RecruitmentFrame>

@@ -13,8 +13,10 @@ import {
   RecordNote,
   RecordStatusBlock,
 } from "@/components/reference/record-page";
-import { RefChip, RefPanel } from "@/components/reference/locked-reference";
-import { Button } from "@/components/ui/button";
+import { InitialsAvatar, RefChip, RefPanel } from "@/components/reference/locked-reference";
+import { ActivityTimeline } from "@/components/ui/activity-timeline";
+import type { StatusTone } from "@/components/ui/status-chip";
+import { Button, buttonSizes, buttonVariants } from "@/components/ui/button";
 import { InlineActionForm } from "@/components/forms/inline-action-form";
 import { KeyValueList } from "@/components/ui/key-value-list";
 import { listDisciplines } from "@/features/credentials";
@@ -58,6 +60,7 @@ import {
   WEEKDAY_LABELS,
 } from "@/lib/domain/recruitment";
 import { isSupportedLocale } from "@/lib/i18n/terminology";
+import { cn } from "@/lib/utils/cn";
 
 import {
   loadRecruitmentPage,
@@ -176,6 +179,7 @@ export default async function ApplicationPage({
   const terms = recruitmentTerms(locale);
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const dateOnly = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+  const dateOnlyLocal = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   const formatDay = (iso: string | null) =>
     iso ? dateOnly.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`)) : "—";
   const roleName = new Map(disciplines.map((discipline) => [discipline.key, discipline.name]));
@@ -196,45 +200,50 @@ export default async function ApplicationPage({
     profile.timezone ?? (locale === "en-GB" ? "Europe/London" : "America/New_York");
 
   // ---- Tabs ------------------------------------------------------------------
+  const sectionTitle = "font-display text-[15px] font-semibold text-chelth-navy";
   const overviewTab = (
-    <div className="flex flex-col gap-4 pt-4">
-      <KeyValueList
-        items={[
-          { label: "Email", value: anonymised ? "—" : a.email },
-          { label: "Phone", value: a.phone ?? "—" },
-          {
-            label: "Location",
-            value: [a.city, a.region, a.postal_code, a.country].filter(Boolean).join(", ") || "—",
-          },
-          { label: "Role", value: role },
-          {
-            label: "Experience",
-            value: a.years_experience === null ? "—" : `${a.years_experience} years`,
-          },
-          { label: "Specialties", value: list(a.specialties) },
-          { label: "Care settings", value: list(a.care_settings, CARE_SETTING_LABELS) },
-          { label: "Opening", value: job ? job.title : "General application" },
-          {
-            label: "Submitted",
-            value: a.submitted_at ? dateTime.format(new Date(a.submitted_at)) : "—",
-          },
-          {
-            label: "Privacy notice",
-            value: `Version ${a.privacy_notice_version ?? "—"}, consent version ${a.consent_version ?? "—"}`,
-          },
-          { label: "Form", value: detail.formVersion ? `Version ${detail.formVersion}` : "—" },
-        ]}
-      />
-      {a.professional_summary ? (
-        <section className="flex flex-col gap-1.5">
-          <h3 className="font-display text-[15px] font-semibold text-chelth-navy">
-            Professional summary
-          </h3>
-          <p className="text-sm whitespace-pre-line text-slate-700">{a.professional_summary}</p>
-        </section>
-      ) : null}
-      <section className="flex flex-col gap-1.5">
-        <h3 className="font-display text-[15px] font-semibold text-chelth-navy">Availability</h3>
+    <div className="flex flex-col gap-6 pt-4">
+      <section aria-labelledby="applicant-contact" className="flex flex-col gap-1.5">
+        <h3 id="applicant-contact" className={sectionTitle}>
+          Contact
+        </h3>
+        <KeyValueList
+          items={[
+            { label: "Email", value: anonymised ? "—" : a.email },
+            { label: "Phone", value: a.phone ?? "—" },
+            {
+              label: "Location",
+              value: [a.city, a.region, a.postal_code, a.country].filter(Boolean).join(", ") || "—",
+            },
+          ]}
+        />
+      </section>
+      <section aria-labelledby="applicant-professional" className="flex flex-col gap-1.5">
+        <h3 id="applicant-professional" className={sectionTitle}>
+          Professional
+        </h3>
+        <KeyValueList
+          items={[
+            { label: "Role", value: role },
+            {
+              label: "Experience",
+              value: a.years_experience === null ? "—" : `${a.years_experience} years`,
+            },
+            { label: "Specialties", value: list(a.specialties) },
+            { label: "Care settings", value: list(a.care_settings, CARE_SETTING_LABELS) },
+          ]}
+        />
+        {a.professional_summary ? (
+          <div className="flex flex-col gap-1 pt-2">
+            <h4 className="text-[13px] font-semibold text-slate-700">Professional summary</h4>
+            <p className="text-sm whitespace-pre-line text-slate-700">{a.professional_summary}</p>
+          </div>
+        ) : null}
+      </section>
+      <section aria-labelledby="applicant-availability" className="flex flex-col gap-1.5">
+        <h3 id="applicant-availability" className={sectionTitle}>
+          Availability
+        </h3>
         <KeyValueList
           items={[
             { label: "Type of work", value: list(a.employment_types, EMPLOYMENT_TYPE_LABELS) },
@@ -258,6 +267,25 @@ export default async function ApplicationPage({
                   ? "—"
                   : `${a.travel_radius} ${a.travel_radius_unit ?? terms.distanceUnit}`,
             },
+          ]}
+        />
+      </section>
+      <section aria-labelledby="applicant-application" className="flex flex-col gap-1.5">
+        <h3 id="applicant-application" className={sectionTitle}>
+          Application
+        </h3>
+        <KeyValueList
+          items={[
+            { label: "Opening", value: job ? job.title : "General application" },
+            {
+              label: "Submitted",
+              value: a.submitted_at ? dateTime.format(new Date(a.submitted_at)) : "—",
+            },
+            {
+              label: "Privacy notice",
+              value: `Version ${a.privacy_notice_version ?? "—"}, consent version ${a.consent_version ?? "—"}`,
+            },
+            { label: "Form", value: detail.formVersion ? `Version ${detail.formVersion}` : "—" },
           ]}
         />
       </section>
@@ -321,8 +349,12 @@ export default async function ApplicationPage({
       </section>
       <section className="flex flex-col gap-2">
         <h3 className="font-display text-[15px] font-semibold text-chelth-navy">
-          Licenses and certifications (declared, not verified)
+          {terms.licenses} and certifications
         </h3>
+        <p className="text-[13px] text-slate-600">
+          Declared by the applicant. Not verified: credentials are verified through Compliance after
+          hiring.
+        </p>
         <EntryList
           entries={asEntries(a.declared_credentials)}
           empty="None declared."
@@ -568,25 +600,32 @@ export default async function ApplicationPage({
     </div>
   );
 
+  const eventTone = (event: (typeof events)[number]): StatusTone =>
+    event.event === "hired" || event.event === "worker_record_linked"
+      ? "success"
+      : event.event === "anonymised" || event.toStatus === "rejected"
+        ? "danger"
+        : event.event === "legal_hold_changed"
+          ? "warning"
+          : event.event === "submitted"
+            ? "info"
+            : "neutral";
   const activityTab = (
     <div className="pt-4">
-      <RecordList label="Activity">
-        {events.map((event) => (
-          <li key={event.id} className={`${RECORD_ROW} flex-col items-start gap-1`}>
-            <span className={RECORD_ROW_TITLE}>
-              {APPLICATION_EVENT_LABELS[event.event] ?? event.event}
-              {event.toStatus
-                ? `: ${event.fromStatus ? `${APPLICATION_STATUS_LABELS[event.fromStatus]} → ` : ""}${APPLICATION_STATUS_LABELS[event.toStatus]}`
-                : ""}
-            </span>
-            <span className={RECORD_ROW_META}>
-              {event.actorProfileId ? memberName(event.actorProfileId) : "Applicant or system"} ·{" "}
-              {dateTime.format(new Date(event.occurredAt))}
-              {event.reason ? ` · ${event.reason}` : ""}
-            </span>
-          </li>
-        ))}
-      </RecordList>
+      {/* Recorded events only, newest first: nothing is inferred or filled in. */}
+      <ActivityTimeline
+        label="Activity"
+        items={events.map((event) => ({
+          id: event.id,
+          tone: eventTone(event),
+          title: `${APPLICATION_EVENT_LABELS[event.event] ?? event.event}${
+            event.toStatus
+              ? `: ${event.fromStatus ? `${APPLICATION_STATUS_LABELS[event.fromStatus]} → ` : ""}${APPLICATION_STATUS_LABELS[event.toStatus]}`
+              : ""
+          }`,
+          meta: `${event.actorProfileId ? memberName(event.actorProfileId) : "Applicant or system"} · ${dateTime.format(new Date(event.occurredAt))}${event.reason ? ` · ${event.reason}` : ""}`,
+        }))}
+      />
     </div>
   );
 
@@ -608,11 +647,254 @@ export default async function ApplicationPage({
   const hireState = can(CAPABILITIES.RECRUITMENT_HIRE);
   const retentionState = can(CAPABILITIES.RECRUITMENT_RETENTION_MANAGE);
 
+  // ---- Stage-led actions (P0-E9-4A.3-UX1A) ---------------------------------
+  // The current stage picks the one primary action, and every action it
+  // points to already exists on this page. Nothing here is a required
+  // transition: the stage list below still offers every move the database
+  // allows, and direct hiring stays available where it is authorised.
+  const scheduledInterviews = interviews.filter((interview) => interview.status === "scheduled");
+  const acceptedOffer = offers.some((offer) => offer.status === "accepted");
+  const canSeeHire = hireState !== "not_held";
+  const review = { href: "#section-overview", label: "Review application" };
+  const stage: { text: string; action?: { href: string; label: string } } = (() => {
+    switch (status) {
+      case "new":
+        return {
+          text: "New application. Review the details, answers and documents, then choose the next stage.",
+          action: review,
+        };
+      case "under_review":
+        return {
+          text: "Under review. Check the answers, experience and documents before shortlisting.",
+          action: { href: "#section-answers", label: "Review application" },
+        };
+      case "shortlisted":
+        return interviewState !== "not_held"
+          ? {
+              text: "Shortlisted. Schedule an interview, or move the application to another stage.",
+              action: { href: "#section-interviews", label: "Schedule interview" },
+            }
+          : { text: "Shortlisted.", action: review };
+      case "interview":
+        return {
+          text:
+            scheduledInterviews.length === 0
+              ? "Interview stage. No interview is scheduled."
+              : `Interview stage. ${scheduledInterviews.length === 1 ? "1 interview is" : `${scheduledInterviews.length} interviews are`} scheduled.`,
+          action:
+            interviewState !== "not_held"
+              ? { href: "#section-interviews", label: "Manage interview" }
+              : undefined,
+        };
+      case "conditional_offer":
+        return acceptedOffer && canSeeHire
+          ? {
+              text: "The applicant accepted the conditional offer. Hiring is the final step.",
+              action: { href: "#hire-heading", label: "Go to hiring" },
+            }
+          : {
+              text: "Conditional offer stage. Record the offer and the applicant's response.",
+              action: canManage ? { href: "#section-offers", label: "Manage offer" } : undefined,
+            };
+      default:
+        return {
+          text: "This application is closed. You can reopen it for review.",
+        };
+    }
+  })();
+  const primaryLink =
+    "inline-flex w-fit items-center justify-center gap-2 rounded-md font-medium transition-colors";
+
+  const nextStepPanel =
+    !converted && !anonymised && (canManage || stage.action) ? (
+      <RefPanel title="Next step" titleId="status-heading">
+        <div className="flex flex-col gap-4 px-[5px] pb-2">
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-slate-700">{stage.text}</p>
+            {stage.action ? (
+              <a
+                href={stage.action.href}
+                className={cn(primaryLink, buttonVariants.primary, buttonSizes.sm)}
+              >
+                {stage.action.label}
+              </a>
+            ) : null}
+          </div>
+          {canManage ? (
+            <section
+              aria-labelledby="change-stage-heading"
+              className="flex flex-col gap-4 border-t border-[rgba(18,107,103,0.12)] pt-4"
+            >
+              <h3 id="change-stage-heading" className="text-[13px] font-semibold text-slate-700">
+                Change stage or recruiter
+              </h3>
+              <TransitionForm {...ids} status={status} />
+              <AssignForm {...ids} team={team} current={a.assigned_recruiter_profile_id} />
+            </section>
+          ) : null}
+        </div>
+      </RefPanel>
+    ) : null;
+
+  const finalStepChip = (
+    <span className="rounded-md bg-neutral-soft px-2 py-0.5 font-sans text-[11.5px] font-medium tracking-normal text-neutral-soft-foreground">
+      Final step
+    </span>
+  );
+  const hirePanels = (
+    <>
+      {/* One stable slot for hire and its outcome: the client form keeps
+              the one-time invitation link on screen after the page re-renders
+              as hired. Only titles and classes change around it, never its
+              position in the tree. */}
+      {converted || (!anonymised && HIREABLE_STATUSES.includes(status) && canSeeHire) ? (
+        <RefPanel
+          title={
+            converted ? (
+              a.converted_worker_id ? (
+                "Worker record"
+              ) : (
+                "Worker invitation"
+              )
+            ) : (
+              <span className="flex items-center gap-2">
+                Final hiring decision
+                {finalStepChip}
+              </span>
+            )
+          }
+          titleId="hire-heading"
+          className="scroll-mt-24"
+        >
+          <div className="flex flex-col gap-3 px-[5px] pb-2">
+            {!converted ? (
+              <RecordNote>
+                Hiring closes this application&apos;s recruitment stages. You can hire directly from
+                Shortlisted, Interview or Conditional offer.
+              </RecordNote>
+            ) : null}
+            {hireState === "granted" ? (
+              <HireForm
+                {...ids}
+                converted={converted}
+                emphasis={status === "conditional_offer" && acceptedOffer ? "primary" : "outline"}
+              />
+            ) : !converted && hireState === "step_up_required" ? (
+              <StepUpNotice returnTo={here}>
+                Hiring requires verification with your authenticator app.
+              </StepUpNotice>
+            ) : null}
+            {converted ? (
+              <RecordStatusBlock>
+                <span className="text-sm text-slate-700">
+                  {a.converted_worker_id
+                    ? "Hired and linked to a worker record. Credentials are verified through Compliance."
+                    : invite
+                      ? `Hired. Worker invitation ${invite.status}${invite.status === "pending" ? `, expires ${dateTime.format(new Date(invite.expiresAt))}` : ""}.`
+                      : "Hired."}
+                </span>
+              </RecordStatusBlock>
+            ) : null}
+            {converted && a.converted_worker_id ? (
+              <Link
+                href={
+                  `/app/organisations/${organisationId}/workforce/${a.converted_worker_id}` as Route
+                }
+                className="text-sm font-medium text-primary underline underline-offset-4"
+              >
+                Open worker record
+              </Link>
+            ) : converted && invite && invite.status !== "accepted" ? (
+              <Gate state={hireState} returnTo={here} verb="Resending the invitation">
+                <ResendInviteForm {...ids} />
+              </Gate>
+            ) : null}
+          </div>
+        </RefPanel>
+      ) : null}
+
+      {!converted && !anonymised && HIREABLE_STATUSES.includes(status) && !canSeeHire ? (
+        <RefPanel
+          title={
+            <span className="flex items-center gap-2">
+              Final hiring decision
+              {finalStepChip}
+            </span>
+          }
+          titleId="hire-heading"
+        >
+          <div className="px-[5px] pb-2">
+            <RecordNote>
+              Final hiring is decided by an Agency Admin, an Operations Manager or a team member
+              with Hiring Authority. You can keep reviewing, interviewing and recording offers.
+            </RecordNote>
+          </div>
+        </RefPanel>
+      ) : null}
+    </>
+  );
+  const retentionPanel = (
+    <>
+      {retentionState !== "not_held" && !anonymised ? (
+        <RefPanel
+          title={
+            <span className="flex items-center gap-2">
+              Data retention
+              <span className="rounded-md bg-neutral-soft px-2 py-0.5 font-sans text-[11.5px] font-medium tracking-normal text-neutral-soft-foreground">
+                Restricted
+              </span>
+            </span>
+          }
+          titleId="retention-heading"
+        >
+          <div className="flex flex-col gap-4 px-[5px] pb-2">
+            <Gate state={retentionState} returnTo={here} verb="Managing applicant data">
+              <RecordNote>
+                {a.legal_hold
+                  ? "On legal hold: this application is kept and cannot be deleted."
+                  : "You can delete this applicant's data once the application is not progressing or withdrawn."}
+              </RecordNote>
+              <InlineActionForm
+                action={setLegalHoldAction}
+                fields={{ ...ids, hold: a.legal_hold ? "false" : "true" }}
+                label={a.legal_hold ? "Remove legal hold" : "Place on legal hold"}
+              />
+              {(a.status === "rejected" || a.status === "withdrawn") && !a.legal_hold ? (
+                <AnonymiseForm {...ids} />
+              ) : null}
+            </Gate>
+          </div>
+        </RefPanel>
+      ) : null}
+    </>
+  );
+
   return (
     <RecruitmentFrame
       context={context}
       current={null}
       title={name}
+      leading={<InitialsAvatar name={anonymised ? null : name} size={52} muted={anonymised} />}
+      primaryAction={
+        !anonymised ? (
+          <span className="flex flex-wrap gap-2">
+            <a
+              href={`mailto:${a.email}`}
+              className="inline-flex h-11 items-center rounded-md border border-[rgba(0,90,96,0.35)] bg-surface px-3 text-sm font-semibold text-chelth-navy hover:bg-surface-muted sm:h-9"
+            >
+              Email<span className="sr-only"> applicant</span>
+            </a>
+            {a.phone ? (
+              <a
+                href={`tel:${a.phone.replace(/[^\d+]/g, "")}`}
+                className="inline-flex h-11 items-center rounded-md border border-[rgba(0,90,96,0.35)] bg-surface px-3 text-sm font-semibold text-chelth-navy hover:bg-surface-muted sm:h-9"
+              >
+                Call<span className="sr-only"> applicant</span>
+              </a>
+            ) : null}
+          </span>
+        ) : undefined
+      }
       back={
         <Link
           href={recruitmentHref(organisationId, "/applications") as Route}
@@ -627,111 +909,59 @@ export default async function ApplicationPage({
             {APPLICATION_STATUS_LABELS[status]}
           </RefChip>
           <RecordMeta>{a.reference}</RecordMeta>
-          <RecordMeta>{role}</RecordMeta>
+          <RecordMeta>
+            {role}
+            {job ? ` · ${job.title}` : " · General application"}
+          </RecordMeta>
+          {a.submitted_at ? (
+            <RecordMeta>Submitted {dateOnlyLocal.format(new Date(a.submitted_at))}</RecordMeta>
+          ) : null}
+          <RecordMeta>
+            {a.assigned_recruiter_profile_id
+              ? `Recruiter: ${memberName(a.assigned_recruiter_profile_id)}`
+              : "No recruiter assigned"}
+          </RecordMeta>
           {a.legal_hold ? <RefChip tone="warning">Legal hold</RefChip> : null}
         </span>
       }
     >
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <RefPanel title="Applicant" titleId="applicant-heading">
+      {/* Phones: the stage's next step, then the record, then the final
+          hiring decision and the restricted retention controls (a hired
+          applicant's invitation moves to the top). Desktop: record left,
+          actions right. */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_auto_1fr] xl:items-start">
+        <div className="flex flex-col gap-5 empty:hidden xl:col-start-2 xl:row-start-1">
+          {nextStepPanel}
+        </div>
+        <RefPanel
+          title="Applicant"
+          titleId="applicant-heading"
+          className="xl:col-start-1 xl:row-span-3 xl:row-start-1"
+        >
           {/* Eight sections: only the tab ROW scrolls inside the panel (it
               would otherwise run under the action column on narrower
               desktops). If the whole tabs block scrolled, selecting a
               right-hand tab would shift the panel content off-screen too
               (P0-E9-4A.3-R2). */}
           <div className="min-w-0 px-[5px] pb-2 [&_[role=tablist]]:[scrollbar-width:thin] [&_[role=tablist]]:overflow-x-auto [&_[role=tablist]]:overflow-y-hidden">
-            <DetailsTabs label="Applicant sections" tabs={tabs} />
+            <DetailsTabs
+              label="Applicant sections"
+              tabs={tabs}
+              mobilePrimary={["overview", "documents"]}
+              hashPrefix="section-"
+            />
           </div>
         </RefPanel>
-
-        <div className="flex flex-col gap-5">
-          {/* One stable slot for hire and its outcome: the client form keeps
-              the one-time invitation link on screen after the page re-renders
-              as hired. */}
-          {converted ||
-          (!anonymised && HIREABLE_STATUSES.includes(status) && hireState !== "not_held") ? (
-            <RefPanel title={converted ? "Hired" : "Hire and onboard"} titleId="hire-heading">
-              <div className="flex flex-col gap-3 px-[5px] pb-2">
-                {hireState === "granted" ? (
-                  <HireForm {...ids} converted={converted} />
-                ) : !converted && hireState === "step_up_required" ? (
-                  <StepUpNotice returnTo={here}>
-                    Hiring requires verification with your authenticator app.
-                  </StepUpNotice>
-                ) : null}
-                {converted ? (
-                  <RecordStatusBlock>
-                    <span className="text-sm text-slate-700">
-                      {a.converted_worker_id
-                        ? "Linked to a worker record. Credentials are verified through Compliance."
-                        : invite
-                          ? `Worker invitation ${invite.status}${invite.status === "pending" ? `, expires ${dateTime.format(new Date(invite.expiresAt))}` : ""}.`
-                          : "Hired."}
-                    </span>
-                  </RecordStatusBlock>
-                ) : null}
-                {converted && a.converted_worker_id ? (
-                  <Link
-                    href={
-                      `/app/organisations/${organisationId}/workforce/${a.converted_worker_id}` as Route
-                    }
-                    className="text-sm font-medium text-primary underline underline-offset-4"
-                  >
-                    Open worker record
-                  </Link>
-                ) : converted && invite && invite.status !== "accepted" ? (
-                  <Gate state={hireState} returnTo={here} verb="Resending the invitation">
-                    <ResendInviteForm {...ids} />
-                  </Gate>
-                ) : null}
-              </div>
-            </RefPanel>
-          ) : null}
-
-          {!converted &&
-          !anonymised &&
-          HIREABLE_STATUSES.includes(status) &&
-          hireState === "not_held" ? (
-            <RefPanel title="Hire and onboard" titleId="hire-heading">
-              <div className="px-[5px] pb-2">
-                <RecordNote>
-                  Final hiring is decided by an Agency Admin, an Operations Manager or a team member
-                  with Hiring Authority. You can keep reviewing, interviewing and recording offers.
-                </RecordNote>
-              </div>
-            </RefPanel>
-          ) : null}
-
-          {!converted && !anonymised && canManage ? (
-            <RefPanel title="Status" titleId="status-heading">
-              <div className="flex flex-col gap-4 px-[5px] pb-2">
-                <TransitionForm {...ids} status={status} />
-                <AssignForm {...ids} team={team} current={a.assigned_recruiter_profile_id} />
-              </div>
-            </RefPanel>
-          ) : null}
-
-          {retentionState !== "not_held" && !anonymised ? (
-            <RefPanel title="Data retention" titleId="retention-heading">
-              <div className="flex flex-col gap-4 px-[5px] pb-2">
-                <Gate state={retentionState} returnTo={here} verb="Managing applicant data">
-                  <RecordNote>
-                    {a.legal_hold
-                      ? "On legal hold: this application is kept and cannot be deleted."
-                      : "You can delete this applicant's data once the application is not progressing or withdrawn."}
-                  </RecordNote>
-                  <InlineActionForm
-                    action={setLegalHoldAction}
-                    fields={{ ...ids, hold: a.legal_hold ? "false" : "true" }}
-                    label={a.legal_hold ? "Remove legal hold" : "Place on legal hold"}
-                  />
-                  {(a.status === "rejected" || a.status === "withdrawn") && !a.legal_hold ? (
-                    <AnonymiseForm {...ids} />
-                  ) : null}
-                </Gate>
-              </div>
-            </RefPanel>
-          ) : null}
+        <div
+          className={cn(
+            "flex flex-col gap-5 empty:hidden xl:col-start-2 xl:row-start-2",
+            converted && "max-xl:order-first",
+          )}
+        >
+          {hirePanels}
+        </div>
+        <div className="flex flex-col gap-5 empty:hidden xl:col-start-2 xl:row-start-3">
+          {retentionPanel}
         </div>
       </div>
     </RecruitmentFrame>

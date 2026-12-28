@@ -1,7 +1,7 @@
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 
-import { REF_CARD_FROSTED, RefChip } from "@/components/reference/locked-reference";
+import { InitialsAvatar, REF_CARD_FROSTED, RefChip } from "@/components/reference/locked-reference";
 import { DataTablePagination, DataTableRegion } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar, FilterField, FilterSelect } from "@/components/ui/filter-bar";
@@ -82,6 +82,27 @@ export default async function ApplicationsPage({
   const dateFormat = new Intl.DateTimeFormat(organisation.locale ?? "en-US", {
     dateStyle: "medium",
   });
+  // One presentation model for the card list and the table (no extra data).
+  const rows = page.items.map((item) => ({
+    id: item.id,
+    href: recruitmentHref(organisationId, `/applications/${item.id}`),
+    anonymised: item.anonymised,
+    name: item.anonymised
+      ? "Data deleted"
+      : `${item.preferredName ?? item.firstName} ${item.lastName}`,
+    reference: item.reference,
+    role:
+      (item.disciplineKey && roleName.get(item.disciplineKey)) ??
+      item.otherRole ??
+      "Role not given",
+    opening: item.jobTitle,
+    submitted: dateFormat.format(new Date(item.submittedAt)),
+    lastActivity: dateFormat.format(new Date(item.lastActivityAt)),
+    recruiter: item.assignedRecruiterProfileId
+      ? (memberName.get(item.assignedRecruiterProfileId) ?? "Former member")
+      : null,
+    status: item.status,
+  }));
 
   return (
     <RecruitmentFrame
@@ -196,7 +217,7 @@ export default async function ApplicationsPage({
             description={
               hasFilters
                 ? undefined
-                : "Applications appear here when applicants submit them from your application page."
+                : "Applications appear here when applicants submit them from your recruitment page."
             }
             action={
               hasFilters ? (
@@ -210,76 +231,132 @@ export default async function ApplicationsPage({
             }
           />
         ) : (
-          <div className={cn(REF_CARD_FROSTED, "overflow-hidden")}>
-            <DataTableRegion
-              aria-label="Applications table"
-              className="rounded-none border-0 bg-transparent"
+          // The layout follows the width the list actually has (P0-E9-4A.3-UX1A),
+          // not the viewport: beside the 214 px sidebar a 1024 px window
+          // leaves about 760 px, too narrow for six table columns. Below 600 px
+          // each applicant is a stacked card; from 600 px the card lays its
+          // details out in columns; the table needs 900 px.
+          <div className="@container/apps">
+            <ul
+              aria-label="Applications"
+              className="flex flex-col gap-2.5 @min-[900px]/apps:hidden"
             >
-              <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left">
-                <thead className="text-[12.5px] leading-4 font-semibold text-chelth-navy [&_th]:h-[47px] [&_th]:border-b [&_th]:border-chelth-border/55 [&_th]:bg-[color-mix(in_srgb,var(--chelth-mint-mist)_45%,#eef4f8)] [&_th]:px-3 [&_th]:font-semibold">
-                  <tr>
-                    <th scope="col" className="pl-4">
-                      Applicant
-                    </th>
-                    <th scope="col">Role</th>
-                    <th scope="col">Opening</th>
-                    <th scope="col">Experience</th>
-                    <th scope="col">Location</th>
-                    <th scope="col">Submitted</th>
-                    <th scope="col">Recruiter</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="text-[13.5px] leading-[18px] text-slate-600 [&_td]:h-[60px] [&_td]:border-b [&_td]:border-chelth-border/45 [&_td]:px-3 [&_th]:border-b [&_th]:border-chelth-border/45 [&_tr:last-child>*]:border-b-0">
-                  {page.items.map((item) => {
-                    const name = item.anonymised
-                      ? "Data deleted"
-                      : `${item.preferredName ?? item.firstName} ${item.lastName}`;
-                    return (
-                      <tr key={item.id} className="transition-colors hover:bg-surface-muted/50">
+              {rows.map((row) => (
+                <li
+                  key={row.id}
+                  className={cn(
+                    REF_CARD_FROSTED,
+                    "relative grid grid-cols-[38px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-3.5",
+                    "@min-[600px]/apps:grid-cols-[38px_minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto] @min-[600px]/apps:items-center @min-[600px]/apps:gap-x-4",
+                  )}
+                >
+                  <InitialsAvatar
+                    name={row.anonymised ? null : row.name}
+                    size={38}
+                    muted={row.anonymised}
+                  />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                      <Link
+                        href={row.href}
+                        className="min-w-0 text-[15px] leading-5 font-semibold break-words text-chelth-navy after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:text-primary"
+                      >
+                        {row.name}
+                      </Link>
+                      <RefChip
+                        tone={APPLICATION_STATUS_TONES[row.status]}
+                        className="font-normal @min-[600px]/apps:hidden"
+                      >
+                        {APPLICATION_STATUS_LABELS[row.status]}
+                      </RefChip>
+                    </div>
+                    <span className="text-[12px] leading-4 text-slate-600">{row.reference}</span>
+                  </div>
+                  <p className="col-start-2 text-[13.5px] leading-5 break-words text-slate-700 @min-[600px]/apps:col-start-auto @min-[600px]/apps:flex @min-[600px]/apps:flex-col">
+                    {row.role}
+                    <span className="text-slate-600 @min-[600px]/apps:text-[12.5px] @min-[600px]/apps:leading-[18px]">
+                      <span className="@min-[600px]/apps:hidden"> · </span>
+                      {row.opening ?? "General application"}
+                    </span>
+                  </p>
+                  <p className="col-start-2 text-[12.5px] leading-[18px] text-slate-600 @min-[600px]/apps:col-start-auto @min-[600px]/apps:flex @min-[600px]/apps:flex-col">
+                    <span>Submitted {row.submitted}</span>
+                    <span className="@min-[600px]/apps:hidden"> · </span>
+                    <span>{row.recruiter ?? "No recruiter"}</span>
+                  </p>
+                  <RefChip
+                    tone={APPLICATION_STATUS_TONES[row.status]}
+                    className="justify-self-end font-normal @max-[599px]/apps:hidden"
+                  >
+                    {APPLICATION_STATUS_LABELS[row.status]}
+                  </RefChip>
+                </li>
+              ))}
+            </ul>
+            <div className={cn(REF_CARD_FROSTED, "overflow-hidden @max-[899px]/apps:hidden")}>
+              <DataTableRegion
+                aria-label="Applications table"
+                className="rounded-none border-0 bg-transparent"
+              >
+                <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left">
+                  <thead className="text-[12.5px] leading-4 font-semibold text-chelth-navy [&_th]:h-[47px] [&_th]:border-b [&_th]:border-chelth-border/55 [&_th]:bg-[color-mix(in_srgb,var(--chelth-mint-mist)_45%,#eef4f8)] [&_th]:px-3 [&_th]:font-semibold">
+                    <tr>
+                      <th scope="col" className="pl-4">
+                        Applicant
+                      </th>
+                      <th scope="col">Role and opening</th>
+                      <th scope="col">Submitted</th>
+                      <th scope="col">Last activity</th>
+                      <th scope="col">Recruiter</th>
+                      <th scope="col">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-[13.5px] leading-[18px] text-slate-600 [&_td]:h-[64px] [&_td]:border-b [&_td]:border-chelth-border/45 [&_td]:px-3 [&_th]:border-b [&_th]:border-chelth-border/45 [&_tr:last-child>*]:border-b-0">
+                    {rows.map((row) => (
+                      <tr key={row.id} className="transition-colors hover:bg-surface-muted/50">
                         <th scope="row" className="pl-4 font-normal">
-                          <span className="flex flex-col">
-                            <Link
-                              href={recruitmentHref(organisationId, `/applications/${item.id}`)}
-                              className="text-[14px] font-semibold text-chelth-navy hover:text-primary hover:underline hover:underline-offset-4"
-                            >
-                              {name}
-                            </Link>
-                            <span className="text-[12px] text-muted-foreground">
-                              {item.reference}
+                          <span className="flex items-center gap-3">
+                            <InitialsAvatar
+                              name={row.anonymised ? null : row.name}
+                              size={36}
+                              muted={row.anonymised}
+                            />
+                            <span className="flex min-w-0 flex-col">
+                              <Link
+                                href={row.href}
+                                className="text-[14px] font-semibold text-chelth-navy hover:text-primary hover:underline hover:underline-offset-4"
+                              >
+                                {row.name}
+                              </Link>
+                              <span className="text-[12px] text-slate-600">{row.reference}</span>
                             </span>
                           </span>
                         </th>
                         <td>
-                          {(item.disciplineKey && roleName.get(item.disciplineKey)) ??
-                            item.otherRole ??
-                            "—"}
+                          <span className="flex flex-col">
+                            <span className="text-slate-700">{row.role}</span>
+                            <span className="text-[12px] text-slate-600">
+                              {row.opening ?? "General application"}
+                            </span>
+                          </span>
                         </td>
-                        <td>{item.jobTitle ?? "General"}</td>
-                        <td>
-                          {item.yearsExperience === null ? "—" : `${item.yearsExperience} yrs`}
-                        </td>
-                        <td>{[item.city, item.region].filter(Boolean).join(", ") || "—"}</td>
-                        <td>{dateFormat.format(new Date(item.submittedAt))}</td>
-                        <td>
-                          {item.assignedRecruiterProfileId
-                            ? (memberName.get(item.assignedRecruiterProfileId) ?? "Former member")
-                            : "—"}
-                        </td>
+                        <td>{row.submitted}</td>
+                        <td>{row.lastActivity}</td>
+                        <td>{row.recruiter ?? "—"}</td>
                         <td>
                           <RefChip
-                            tone={APPLICATION_STATUS_TONES[item.status]}
+                            tone={APPLICATION_STATUS_TONES[row.status]}
                             className="font-normal"
                           >
-                            {APPLICATION_STATUS_LABELS[item.status]}
+                            {APPLICATION_STATUS_LABELS[row.status]}
                           </RefChip>
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </DataTableRegion>
+                    ))}
+                  </tbody>
+                </table>
+              </DataTableRegion>
+            </div>
           </div>
         )}
         <DataTablePagination

@@ -2,7 +2,9 @@
 
 import { useId, useState } from "react";
 
+import { RefChip } from "@/components/reference/locked-reference";
 import { Button } from "@/components/ui/button";
+import type { StatusTone } from "@/components/ui/status-chip";
 import {
   documentCategoryLabel,
   MAX_RECRUITMENT_DOCUMENT_BYTES,
@@ -25,6 +27,13 @@ const STATUS_TEXT: Record<DraftDocument["status"], string> = {
   scanning: "Received, being checked",
   clean: "Received",
   rejected: "Not accepted",
+};
+
+const STATUS_TONE: Record<DraftDocument["status"], StatusTone> = {
+  upload_pending: "neutral",
+  scanning: "info",
+  clean: "success",
+  rejected: "danger",
 };
 
 function formatSize(bytes: number): string {
@@ -134,6 +143,8 @@ export function DocumentStep({
         const id = `${baseId}-${category}`;
         const files = documents.filter((doc) => doc.category === category);
         const label = documentCategoryLabel(category, terms);
+        // "résumé" / "CV": never lower-case an acronym.
+        const labelLower = category === "resume" ? terms.resumeLower : label.toLowerCase();
         const error = errors[category];
         return (
           <section key={category} aria-labelledby={`${id}-label`} className="flex flex-col gap-2">
@@ -155,10 +166,13 @@ export function DocumentStep({
                     key={doc.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(18,107,103,0.14)] bg-white px-3 py-2 text-sm"
                   >
-                    <span className="min-w-0 break-all text-foreground">
-                      {doc.display_name}{" "}
-                      <span className="text-slate-600">
-                        · {formatSize(doc.size_bytes)} · {STATUS_TEXT[doc.status]}
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="break-all text-foreground">{doc.display_name}</span>
+                      <span className="flex flex-wrap items-center gap-2 text-slate-600">
+                        {formatSize(doc.size_bytes)}
+                        <RefChip tone={STATUS_TONE[doc.status]} className="font-normal">
+                          {STATUS_TEXT[doc.status]}
+                        </RefChip>
                       </span>
                     </span>
                     <Button
@@ -176,9 +190,7 @@ export function DocumentStep({
             {files.filter((doc) => doc.status !== "rejected").length < 3 ? (
               <div className="flex flex-col gap-1.5">
                 <label htmlFor={id} className="text-sm font-medium text-foreground">
-                  {files.length > 0
-                    ? `Add another ${label.toLowerCase()}`
-                    : `Upload ${label.toLowerCase()}`}
+                  {files.length > 0 ? `Add another ${labelLower}` : `Upload ${labelLower}`}
                 </label>
                 <input
                   id={id}
@@ -193,11 +205,9 @@ export function DocumentStep({
                     if (file) void upload(category, file);
                   }}
                 />
-                {busy === category ? (
-                  <p role="status" className="text-sm text-slate-600">
-                    Uploading…
-                  </p>
-                ) : null}
+                <p role="status" className="text-sm text-slate-600 empty:hidden">
+                  {busy === category ? "Uploading… please keep this page open." : ""}
+                </p>
                 {error ? (
                   <p id={`${id}-error`} role="alert" className="text-sm text-danger">
                     {error}
