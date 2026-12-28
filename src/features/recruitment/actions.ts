@@ -23,6 +23,7 @@ import { SIGNED_URL_TTL_SECONDS } from "@/lib/domain/credentials";
 import { AppError, normalizeError } from "@/lib/errors";
 import { logger } from "@/lib/logging";
 import { redirectToExternalUrl } from "@/lib/navigation";
+import { trustedAppOrigin } from "@/lib/security/trusted-app-origin";
 import { getIntakeClient, isIntakeConfigured } from "@/lib/supabase/intake";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formDataToObject, parseInput } from "@/lib/validation";
@@ -454,6 +455,10 @@ export async function hireApplicantAction(
 ): Promise<ActionState<HireOutcome>> {
   return runAction("recruitment.hire", async (): Promise<HireOutcome> => {
     const input = parseInput(hireSchema, formDataToObject(formData));
+    // SEC1: a hire that may issue a worker invitation needs the trusted origin;
+    // checked before the database converts the applicant. Linking an existing
+    // worker issues no invitation.
+    const inviteOrigin = input.linkWorkerId ? null : trustedAppOrigin();
     const supabase = await rpcClient();
     const { data, error } = await supabase.rpc("recruitment_hire_applicant", {
       p_application_id: input.applicationId,
@@ -494,6 +499,7 @@ export async function hireApplicantAction(
       .maybeSingle();
     if (!application) throw new AppError("NOT_FOUND");
     const invite = await deliverIssuedInvite({
+      origin: inviteOrigin ?? trustedAppOrigin(),
       organisationId: input.organisationId,
       inviteId: row.invite_id,
       email: application.email,
@@ -512,6 +518,8 @@ export async function resendHireInvitationAction(
 ): Promise<ActionState<IssuedInvite>> {
   return runAction("recruitment.resendHireInvitation", async () => {
     const input = parseInput(applicationActionSchema, formDataToObject(formData));
+    // SEC1: checked before the token is rotated.
+    const origin = trustedAppOrigin();
     const supabase = await rpcClient();
     const { data, error } = await supabase.rpc("recruitment_resend_hire_invitation", {
       p_application_id: input.applicationId,
@@ -527,6 +535,7 @@ export async function resendHireInvitationAction(
     if (!application) throw new AppError("NOT_FOUND");
     revalidatePath(applicationPath(input.organisationId, input.applicationId));
     return deliverIssuedInvite({
+      origin,
       organisationId: input.organisationId,
       inviteId: row.invite_id,
       email: application.email,

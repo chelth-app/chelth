@@ -22,6 +22,7 @@ import { z } from "zod";
 import { type ActionState, runAction } from "@/lib/actions/run-action";
 import { requireAuthIdentity } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
+import { trustedAppOrigin } from "@/lib/security/trusted-app-origin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { SUPPORTED_LOCALES } from "@/lib/i18n/terminology";
 import { formDataToObject, parseInput } from "@/lib/validation";
@@ -123,6 +124,8 @@ export async function issueInvitation(input: {
   roleKey: string;
 }): Promise<IssuedInvite> {
   await requireAuthIdentity();
+  // SEC1: links use the trusted origin; checked before anything is issued.
+  const origin = trustedAppOrigin();
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.rpc("create_organisation_invite", {
     p_organisation_id: input.organisationId,
@@ -134,6 +137,7 @@ export async function issueInvitation(input: {
   if (!issued) throw new AppError("INTERNAL", { internalMessage: "Invite RPC returned no row" });
   revalidatePath(organisationPath(input.organisationId), "layout");
   return deliverIssuedInvite({
+    origin,
     organisationId: input.organisationId,
     inviteId: issued.invite_id,
     email: input.email,
@@ -161,6 +165,8 @@ export async function resendInviteAction(
   return runAction("organisations.resendInvite", async () => {
     const input = parseInput(inviteIdSchema, formDataToObject(formData));
     await requireAuthIdentity();
+    // SEC1: checked before the token is rotated.
+    const origin = trustedAppOrigin();
     const supabase = await createSupabaseServerClient();
     // Recipient and role come from the database, never from the form.
     const { data: invites, error: listError } = await supabase.rpc("list_organisation_invites", {
@@ -178,6 +184,7 @@ export async function resendInviteAction(
     if (!issued) throw new AppError("INTERNAL", { internalMessage: "Resend RPC returned no row" });
     revalidatePath(organisationPath(input.organisationId), "layout");
     return deliverIssuedInvite({
+      origin,
       organisationId: input.organisationId,
       inviteId: input.inviteId,
       email: invite.invitee_email,

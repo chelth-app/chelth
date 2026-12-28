@@ -2,15 +2,20 @@ import type { Route } from "next";
 
 import { buttonSizes, buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { serverEnv } from "@/config/env.server";
 import { encodeQr, qrSvgPath } from "@/lib/qr/qr-code";
+import { buildAppUrl } from "@/lib/security/app-base-url";
+import { trustedAppOriginOrNull } from "@/lib/security/trusted-app-origin";
 import { cn } from "@/lib/utils/cn";
 
-/** The public application URL from TRUSTED configuration (never the request host). */
+/**
+ * The public application URL from TRUSTED configuration (never the request
+ * host). SEC1: validated by the same helper as invitation links; an invalid
+ * APP_BASE_URL hides the link instead of publishing a wrong one.
+ */
 export function publicApplyUrl(slug: string, jobSlug?: string): string | null {
-  const base = serverEnv.APP_BASE_URL;
-  if (!base) return null;
-  return `${base.replace(/\/+$/, "")}/apply/${slug}${jobSlug ? `/${jobSlug}` : ""}`;
+  const origin = trustedAppOriginOrNull();
+  if (!origin) return null;
+  return buildAppUrl(origin, `/apply/${slug}${jobSlug ? `/${jobSlug}` : ""}`);
 }
 
 /**

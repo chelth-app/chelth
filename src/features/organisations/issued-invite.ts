@@ -9,20 +9,12 @@ import "server-only";
  * invitation, recruitment hire). A "use server" export would be a public
  * endpoint.
  */
-import { headers } from "next/headers";
-
 import type { IssuedInviteView } from "@/components/shared/issued-invite-link";
-import { AppError } from "@/lib/errors";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 import { deliverInvitation, type InvitationDelivery } from "./invitation-delivery";
+import { buildInvitationUrl } from "./invitation-url";
 import { getOrganisation } from "./queries";
-
-async function requestOrigin(): Promise<string> {
-  const origin = (await headers()).get("origin");
-  if (!origin) throw new AppError("INTERNAL", { internalMessage: "Missing Origin header" });
-  return origin;
-}
 
 /**
  * Outcome of issuing (or re-issuing) an invitation. The link is returned ONLY
@@ -41,6 +33,12 @@ async function namesFor(organisationId: string, roleKey: string) {
 }
 
 export async function deliverIssuedInvite(input: {
+  /**
+   * The trusted application origin (trustedAppOrigin()), resolved by the
+   * caller BEFORE the invitation was issued, so a misconfigured environment
+   * fails without creating or rotating an invitation.
+   */
+  origin: string;
   organisationId: string;
   inviteId: string;
   email: string;
@@ -49,7 +47,7 @@ export async function deliverIssuedInvite(input: {
   expiresAt: string;
   reissued: boolean;
 }): Promise<IssuedInvite> {
-  const inviteUrl = `${await requestOrigin()}/invite/${input.token}`;
+  const inviteUrl = buildInvitationUrl(input.origin, input.token);
   const delivery = await deliverInvitation({
     inviteId: input.inviteId,
     email: input.email,

@@ -8,6 +8,7 @@ export {
 } from "./actions";
 export { deliverInvitation, type InvitationDelivery } from "./invitation-delivery";
 export { deliverIssuedInvite, type IssuedInvite } from "./issued-invite";
+export { buildInvitationUrl } from "./invitation-url";
 export {
   AdditionalBusinessForm,
   WithdrawBusinessRequestForm,

@@ -38,6 +38,11 @@ export default defineConfig({
       ? `npx next dev --port ${PORT}`
       : `npx next start --port ${PORT}`,
     url: `${baseURL}/api/health`,
+    // SEC1: invitation and public recruitment links use the TRUSTED
+    // APP_BASE_URL, never request headers. The test server is configured
+    // explicitly with its own loopback origin (http is accepted only for a
+    // loopback origin when NEXT_PUBLIC_APP_ENV is development or test).
+    env: { APP_BASE_URL: baseURL },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

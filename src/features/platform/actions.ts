@@ -2,13 +2,17 @@
 
 import type { Route } from "next";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { deliverInvitation, type InvitationDelivery } from "@/features/organisations";
+import {
+  buildInvitationUrl,
+  deliverInvitation,
+  type InvitationDelivery,
+} from "@/features/organisations";
 import { type ActionState, runAction } from "@/lib/actions/run-action";
 import { requireAuthIdentity } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
+import { trustedAppOrigin } from "@/lib/security/trusted-app-origin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formDataToObject, parseInput } from "@/lib/validation";
 
@@ -31,13 +35,6 @@ import {
  */
 
 const PLATFORM = "/platform";
-
-/** Same-origin base URL for invitation links (Origin is verified by Next for actions). */
-async function requestOrigin(): Promise<string> {
-  const origin = (await headers()).get("origin");
-  if (!origin) throw new AppError("INTERNAL", { internalMessage: "Missing Origin header" });
-  return origin;
-}
 
 function slugFromName(name: string): string {
   const base =
@@ -71,6 +68,8 @@ export type PlatformInviteResult = {
 };
 
 async function sendOwnerInvite(input: {
+  /** trustedAppOrigin(), resolved before the invitation was issued (SEC1). */
+  origin: string;
   organisationId: string;
   organisationName: string;
   type: "agency" | "facility";
@@ -79,7 +78,7 @@ async function sendOwnerInvite(input: {
   token: string;
   expiresAt: string;
 }): Promise<PlatformInviteResult> {
-  const inviteUrl = `${await requestOrigin()}/invite/${input.token}`;
+  const inviteUrl = buildInvitationUrl(input.origin, input.token);
   const delivery = await deliverInvitation({
     inviteId: input.inviteId,
     email: input.email,
@@ -104,6 +103,8 @@ export async function createPlatformOrganisationAction(
   return runAction("platform.createOrganisation", async () => {
     const input = parseInput(createPlatformOrganisationSchema, formDataToObject(formData));
     await requireAuthIdentity();
+    // SEC1: links use the trusted origin; checked before anything is issued.
+    const origin = trustedAppOrigin();
     const supabase = await createSupabaseServerClient();
     const email = input.ownerEmail.trim().toLowerCase();
     const { data, error } = await supabase.rpc("platform_create_organisation", {
@@ -117,6 +118,7 @@ export async function createPlatformOrganisationAction(
     if (!created) throw new AppError("INTERNAL", { internalMessage: "No organisation returned" });
     revalidatePath(PLATFORM, "layout");
     return sendOwnerInvite({
+      origin,
       organisationId: created.organisation_id,
       organisationName: input.name,
       type: input.type,
@@ -166,6 +168,8 @@ export async function resendPlatformInviteAction(
   return runAction("platform.resendInvite", async () => {
     const input = parseInput(platformInviteSchema, formDataToObject(formData));
     await requireAuthIdentity();
+    // SEC1: links use the trusted origin; checked before anything is issued.
+    const origin = trustedAppOrigin();
     const supabase = await createSupabaseServerClient();
     const { data: detail, error: detailError } = await supabase.rpc("platform_get_customer", {
       p_organisation_id: input.organisationId,
@@ -185,6 +189,7 @@ export async function resendPlatformInviteAction(
     if (!issued) throw new AppError("INTERNAL", { internalMessage: "No invite returned" });
     revalidatePath(PLATFORM, "layout");
     return sendOwnerInvite({
+      origin,
       organisationId: input.organisationId,
       organisationName: customer.identity.name,
       type: customer.identity.type,
