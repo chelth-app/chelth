@@ -84,6 +84,17 @@ npm run test:integration  # real flows against LOCAL Supabase + Mailpit
 npm run db:test           # database security tests
 ```
 
+Recruitment E2E needs the local intake principal (`npm run dev:recruitment-intake`,
+then add its lines to `.env.local`). Without it a local run skips the
+recruitment specs. In certification mode (`CI` set, or
+`RECRUITMENT_E2E_REQUIRED=1`) they fail instead. CI registers an ephemeral
+principal (`scripts/ci-recruitment-intake.mjs`). After Playwright, it runs
+`scripts/check-e2e-certification.mjs` on the JSON report, which fails on any
+recruitment skip and on any test that did not run.
+
+pgTAP suites assume a freshly reset database. Run `supabase db reset --local`
+before `npm run db:test` if integration or E2E tests have used the database.
+
 ## Build and verify
 
 ```bash

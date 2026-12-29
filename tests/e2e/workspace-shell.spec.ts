@@ -93,6 +93,7 @@ const AGENCY_ADMIN_NAV = [
   "Timesheets",
   "Messages",
   "Workforce",
+  "Recruitment",
   "Facilities",
   "Compliance",
   "Finance",

@@ -19,8 +19,14 @@ import { isNotificationEvent, type NotificationEvent } from "./vocabulary";
  */
 export const notificationTemplateSchema = z.object({
   event: z.string().refine(isNotificationEvent),
-  audience: z.enum(["worker", "agency", "facility"]),
-  path: z.string().regex(/^\/app\/organisations\/[0-9a-f-]{36}(\/[a-z-]+(\/[0-9a-f-]{36})?)?$/),
+  audience: z.enum(["worker", "agency", "facility", "applicant"]),
+  // Workspace paths, or (P0-E9-4A.3, applicants only) the agency's public page.
+  path: z
+    .string()
+    .regex(
+      /^(\/app\/organisations\/[0-9a-f-]{36}(\/[a-z-]+){0,2}(\/[0-9a-f-]{36})?|\/apply\/[a-z0-9]+(-[a-z0-9]+)*)$/,
+    )
+    .nullish(),
   recipientName: z.string().nullish(),
   agencyName: z.string().nullish(),
   facilityName: z.string().nullish(),
@@ -48,6 +54,14 @@ export const notificationTemplateSchema = z.object({
   previousDisciplineName: z.string().nullish(),
   // P0-E9-3I: the recipient workspace's language (spelling only).
   locale: z.string().nullish(),
+  // P0-E9-4A.3 (recruitment): display strings only; never notes, answers or reasons.
+  applicantName: z.string().nullish(),
+  applicationReference: z.string().nullish(),
+  jobTitle: z.string().nullish(),
+  durationMinutes: z.number().int().nullish(),
+  interviewMethod: z.enum(["in_person", "phone", "video"]).nullish(),
+  meetingUrl: z.url({ protocol: /^https$/ }).nullish(),
+  updateKind: z.enum(["not_progressing"]).nullish(),
 });
 export type NotificationTemplateData = z.infer<typeof notificationTemplateSchema>;
 
@@ -58,7 +72,8 @@ type Content = {
   heading: string;
   paragraphs: string[];
   details: [string, string][];
-  cta: string;
+  /** No call to action when the recipient has nothing to open (applicants). */
+  cta: string | null;
 };
 
 function shiftDetails(data: NotificationTemplateData): [string, string][] {
@@ -174,6 +189,32 @@ function period(data: NotificationTemplateData): string {
       ...(withYear ? { year: "numeric" } : {}),
     }).format(new Date(`${value}T00:00:00Z`));
   return `${format(data.periodStart, false)} – ${format(data.periodEnd, true)}`;
+}
+
+function recruitmentDetails(data: NotificationTemplateData, tx: Localize): [string, string][] {
+  const rows: [string, string][] = [];
+  if (data.applicationReference) rows.push([tx("Reference"), data.applicationReference]);
+  if (data.jobTitle) rows.push([tx("Position"), data.jobTitle]);
+  if (data.disciplineName) rows.push([tx("Role"), data.disciplineName]);
+  return rows;
+}
+
+const INTERVIEW_METHOD_LABELS = { in_person: "In person", phone: "Phone", video: "Video call" };
+
+function interviewDetails(data: NotificationTemplateData, tx: Localize): [string, string][] {
+  const rows: [string, string][] = [];
+  if (data.startAt && data.timezone) {
+    const endAt = new Date(
+      new Date(data.startAt).getTime() + (data.durationMinutes ?? 30) * 60_000,
+    ).toISOString();
+    rows.push([tx("When"), timeRange(data.startAt, endAt, data.timezone)]);
+    rows.push([tx("Timezone"), data.timezone]);
+  }
+  if (data.interviewMethod)
+    rows.push([tx("Format"), tx(INTERVIEW_METHOD_LABELS[data.interviewMethod])]);
+  if (data.locationName) rows.push([tx("Location"), data.locationName]);
+  if (data.meetingUrl) rows.push([tx("Join link"), data.meetingUrl]);
+  return rows;
 }
 
 function content(
@@ -451,6 +492,69 @@ function content(
         details: [],
         cta: tx("Open pricing"),
       };
+    case "recruitment_application_submitted":
+      return {
+        subject: tx`New application: ${data.applicantName ?? tx("an applicant")}`,
+        heading: tx("A new application was received"),
+        paragraphs: [
+          data.jobTitle
+            ? tx`${data.applicantName ?? tx("An applicant")} applied for ${data.jobTitle}.`
+            : tx`${data.applicantName ?? tx("An applicant")} submitted a general application.`,
+          tx("Review it in CHELTH. Declared credentials are unverified until checked."),
+        ],
+        details: recruitmentDetails(data, tx),
+        cta: tx("Review application"),
+      };
+    case "recruitment_application_received":
+      return {
+        subject: tx`We received your application to ${agency}`,
+        heading: tx("Thank you for applying"),
+        paragraphs: [
+          tx`${agency} has received your application and will be in touch about next steps.`,
+          tx("Keep your application reference for any questions."),
+        ],
+        details: recruitmentDetails(data, tx),
+        cta: null,
+      };
+    case "recruitment_interview_scheduled":
+    case "recruitment_interview_rescheduled":
+      return {
+        subject:
+          event === "recruitment_interview_scheduled"
+            ? tx`Interview with ${agency}`
+            : tx`Updated interview time with ${agency}`,
+        heading:
+          event === "recruitment_interview_scheduled"
+            ? tx("Your interview is scheduled")
+            : tx("Your interview has moved"),
+        paragraphs: [
+          tx`${agency} would like to meet you. The details are below.`,
+          tx`If you cannot attend, reply to ${agency} directly.`,
+        ],
+        details: [...recruitmentDetails(data, tx), ...interviewDetails(data, tx)],
+        cta: null,
+      };
+    case "recruitment_interview_cancelled":
+      return {
+        subject: tx`Interview canceled: ${agency}`,
+        heading: tx("Your interview was canceled"),
+        paragraphs: [
+          tx`${agency} canceled the interview below and will contact you if it is rescheduled.`,
+        ],
+        details: [...recruitmentDetails(data, tx), ...interviewDetails(data, tx)],
+        cta: null,
+      };
+    case "recruitment_applicant_update":
+      return {
+        subject: tx`Your application to ${agency}`,
+        heading: tx("An update on your application"),
+        paragraphs: [
+          tx`Thank you for your interest in working with ${agency}. After careful consideration, they will not be moving forward with your application at this time.`,
+          tx("You are welcome to apply again for future openings."),
+        ],
+        details: recruitmentDetails(data, tx),
+        cta: null,
+      };
     case "relationship_suspended":
     case "relationship_ended": {
       const verb = event === "relationship_ended" ? "ended" : "suspended";
@@ -507,7 +611,12 @@ export function renderNotification(
   // P0-E9-3I: the recipient workspace's spelling; unknown or unset ⇒ en-US.
   const terms = terminology(supportedLocaleOf(data.locale) ?? FALLBACK_LOCALE);
   const c = content(data.event, data, now, localizer(terms));
-  const url = `${baseUrl}${data.path}`;
+  const url = data.path ? `${baseUrl}${data.path}` : null;
+  const cta = c.cta && url ? { label: c.cta, url } : null;
+  const footer =
+    data.audience === "applicant"
+      ? `You are receiving this because you applied to ${data.agencyName ?? "an agency"} through CHELTH.`
+      : "This is a required operational notification from CHELTH. Sign in to CHELTH to see full details and respond.";
   const greeting = data.recipientName ? `Hello ${data.recipientName},` : "Hello,";
 
   const detailsHtml =
@@ -534,8 +643,10 @@ export function renderNotification(
         `<p style="${FONT};font-size:15px;line-height:22px;color:#0f172a;margin:0 0 12px">${escapeHtml(paragraph)}</p>`,
     ),
     detailsHtml,
-    `<p style="margin:20px 0"><a href="${escapeHtml(url)}" style="${FONT};display:inline-block;background:#126B67;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 20px;border-radius:6px">${escapeHtml(c.cta)}</a></p>`,
-    `<p style="${FONT};font-size:13px;line-height:20px;color:#475569;margin:16px 0 0">This is a required operational notification from CHELTH. Sign in to CHELTH to see full details and respond.</p>`,
+    cta
+      ? `<p style="margin:20px 0"><a href="${escapeHtml(cta.url)}" style="${FONT};display:inline-block;background:#126B67;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 20px;border-radius:6px">${escapeHtml(cta.label)}</a></p>`
+      : "",
+    `<p style="${FONT};font-size:13px;line-height:20px;color:#475569;margin:16px 0 0">${escapeHtml(footer)}</p>`,
     `</td></tr></table></td></tr></table></body></html>`,
   ].join("");
 
@@ -547,9 +658,10 @@ export function renderNotification(
     ...c.paragraphs.flatMap((paragraph) => [paragraph, ""]),
     ...c.details.map(([label, value]) => `${label}: ${value}`),
     ...(c.details.length > 0 ? [""] : []),
-    `${c.cta}: ${url}`,
-    "",
-    "This is a required operational notification from CHELTH.",
+    ...(cta ? [`${cta.label}: ${cta.url}`, ""] : []),
+    data.audience === "applicant"
+      ? footer
+      : "This is a required operational notification from CHELTH.",
   ].join("\n");
 
   return { subject: c.subject, html, text };

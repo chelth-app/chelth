@@ -16,7 +16,15 @@ export default defineConfig({
   workers: process.env.CI ? undefined : 4,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  // CI also writes a JSON report: scripts/check-e2e-certification.mjs reads it
+  // and fails the job on any recruitment skip or test that did not run.
+  reporter: process.env.CI
+    ? [
+        ["github"],
+        ["html", { open: "never" }],
+        ["json", { outputFile: "test-results/e2e-certification.json" }],
+      ]
+    : "list",
   use: {
     baseURL,
     trace: "retain-on-failure",
@@ -30,6 +38,11 @@ export default defineConfig({
       ? `npx next dev --port ${PORT}`
       : `npx next start --port ${PORT}`,
     url: `${baseURL}/api/health`,
+    // SEC1: invitation and public recruitment links use the TRUSTED
+    // APP_BASE_URL, never request headers. The test server is configured
+    // explicitly with its own loopback origin (http is accepted only for a
+    // loopback origin when NEXT_PUBLIC_APP_ENV is development or test).
+    env: { APP_BASE_URL: baseURL },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

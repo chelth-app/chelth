@@ -1,0 +1,626 @@
+P0-E9-4A.3 — RECRUITMENT, AGENCY-BRANDED APPLICATION FORMS AND APPLICANT MANAGEMENT
+CHELTH — Healthcare Workforce Operations
+Date: 2026-12-25
+Branch: p0-e8-visual-implementation (uncommitted; not deployed)
+
+Summary
+-------
+- Agencies get a Recruitment workspace: Overview, Applications, Openings,
+  Application form, and Page and sharing.
+- Each agency has a public, agency-branded application page at
+  /apply/<agency-slug> and /apply/<agency-slug>/<job-slug>. It carries a
+  multi-step, mobile-first form that the agency configures and Chelth
+  versions.
+- Applicants verify their email with a code, save a server-side draft,
+  upload documents that are malware-scanned, and submit once.
+- Recruiters work an explicit, audited pipeline: New, Under review,
+  Shortlisted, Interview, Conditional offer, Hired, Rejected, Withdrawn.
+  They can add notes, schedule interviews, record conditional offers and
+  open documents (audited).
+- "Hire and onboard" hands off to the EXISTING worker invitation. A worker
+  record exists only after acceptance, it starts in onboarding, and
+  credentials are verified through Compliance.
+- Anonymous visitors get no table or RPC access. Public intake runs through
+  a server-held intake principal (no service role).
+- Nothing was committed, pushed, deployed or migrated in production.
+
+====================================================
+1. BASELINE AUDIT
+====================================================
+- Repository: branch p0-e8-visual-implementation. The last commit is
+  b0deb52 (P0-E9-4A.2, organisation gateway). Every uncommitted change in
+  the tree belongs to this phase (listed in §24 and the file list in the
+  chat summary). No unfinished prior phase was found or overwritten.
+- Migration history: 77 migrations through 20261014. This phase adds 4
+  (§24). check:migrations OK (81 files).
+- Worker creation and invitations:
+  - public.create_organisation_invite issues invitations (hashed tokens,
+    rotation on re-invite).
+  - accept_organisation_invite creates the membership and the
+    agency_workers row (status onboarding).
+  - Reused unchanged.
+- Worker profiles and credentials: agency_workers, worker_credentials and
+  the compliance engine (P0-E4). Reused for the compliance boundary;
+  recruitment never writes to them.
+- Memberships and ownership: organisation_memberships plus roles;
+  roles.is_owner_role. Unchanged.
+- Roles and capabilities:
+  - authz.has_capability and internal.require_capability (CH402 means
+    step-up, CH403 means forbidden);
+  - privileged capabilities require AAL2;
+  - the agency.recruiter role already existed.
+- Document storage and scanning:
+  - private buckets with Storage RLS;
+  - the scanner principal plus a Cloudmersive provider;
+  - a per-domain queue and claim/complete RPCs (credential documents).
+  - Extended for recruitment documents (§9).
+- Email: internal.notification_outbox, the Resend dispatcher, templates and
+  vocabulary in src/lib/notifications. Extended (§19).
+- Organisation branding: no per-agency brand settings existed. Recruitment
+  stores its own accent colour and copy on recruitment_pages; the Chelth
+  logo is unchanged.
+- Platform control plane and commercial accounts: customer_accounts (one
+  per agency, P0-E9-4A/4A.2). Not touched (§21).
+- Existing recruitment code: none.
+- Design system: the locked visual system (PageHeader reference variant,
+  RefPanel, RefKpiCard, REF_TABLE, record primitives). Locale support is
+  localizeTerms plus SupportedLocale en-US/en-GB. Reused.
+
+====================================================
+2. ARCHITECTURE DECISIONS
+====================================================
+- Recruitment is a module of the agency organisation. There is no new
+  organisation type, account or subscription.
+- Public intake uses a dedicated INTAKE PRINCIPAL. It follows the same
+  design as the document scanner principal:
+  - a suspended-profile Auth identity listed in
+    internal.recruitment_intake_principals;
+  - the server signs in as it with an in-memory cookie jar;
+  - every recruitment_intake_* RPC refuses any other caller.
+  - Rejected alternatives: anon grants, which the spec forbids, and a
+    service-role key, which is broad and forbidden.
+- Every write goes through a SECURITY DEFINER RPC (search_path='') with an
+  explicit capability check. RLS is SELECT-only for staff.
+- Form definitions are append-only versions. An application pins its
+  version, which freezes at submission.
+- Pipeline transitions are enforced by a database trigger. The TypeScript
+  map only drives the UI.
+- QR codes come from a small local encoder (src/lib/qr): byte mode, EC
+  level M, verified against the ISO Reed-Solomon vector. No dependency and
+  no external service.
+- Drafts are kept server-side, keyed to a hashed session token. Nothing
+  sensitive goes to browser storage.
+- See docs/architecture/RECRUITMENT_DOMAIN_MODEL.md and
+  docs/security/RECRUITMENT_DATA_PROTECTION.md.
+
+====================================================
+3. RECRUITMENT NAVIGATION
+====================================================
+- A "Recruitment" item sits after Workforce in the agency workspace
+  navigation, with a person-plus icon. It is gated by recruitment.view and
+  never shown to facilities.
+- Tabs: Overview · Applications · Openings · Application form (only with
+  forms.manage) · Page and sharing.
+- A non-agency organisation gets 404 on /recruitment.
+- Unit test: workspace-navigation.test.ts.
+
+====================================================
+4. PUBLIC RECRUITMENT PAGE
+====================================================
+- Routes /apply/[agencySlug] and /apply/[agencySlug]/[jobSlug]. Both are
+  server-rendered on each request. Nothing is served until the page is
+  published.
+- Agency name, headline, introduction and accent colour. The accent goes
+  through a nonce'd <style> (strict CSP, no inline style attributes).
+- Optional contact line. The open roles are listed with links.
+- The footer reads "Powered by" with the locked CHELTH BrandLogo; the logo
+  is never redrawn.
+- Unknown, unpublished or suspended pages all show the same "This
+  application page is not available". E2E tests this on both projects.
+- A privacy notice is required before publishing. Publishing is refused
+  without one (E2E).
+- Publishing is a deliberate action (recruitment.publish, AAL2). Nothing is
+  published automatically.
+
+====================================================
+5. APPLICATION FORM CONFIGURATION
+====================================================
+- Form builder (Application form tab):
+  - each section (contact details, professional information, education,
+    employment, credentials, availability, references, documents) can be
+    off, optional or required;
+  - a minimum number of references;
+  - intro and confirmation text;
+  - up to 20 custom questions: text, long text, single or multiple choice,
+    yes/no, or number, each with required, min/max and ordering.
+- The definition is validated with zod (formDefinitionSchema) on both the
+  client and the server.
+- Each save creates version n+1. Version history is listed with dates and
+  question counts.
+- Always asked: name, email, city, country, role, years of experience.
+- Never offered: SSN or NI number, passport, bank details, date of birth,
+  race, religion, marital status, pregnancy, disability. "Reason for
+  leaving" is never required.
+
+====================================================
+6. JOB OPENINGS
+====================================================
+- Fields:
+  - title, slug (generated automatically), discipline/role;
+  - employment types, locations, shift preferences;
+  - description, required experience, qualifications;
+  - optional pay range (currency, per hour or per year);
+  - optional closing date.
+- Lifecycle: draft → published ⇄ closed → archived, enforced in the
+  database. Statuses are labelled with JOB_TRANSITION_LABELS.
+- Openings list with a status filter. Each opening has a job-specific
+  public URL and QR code.
+- A draft, closed or archived opening is not served publicly. Its link
+  shows "This application page is not available", with no fallback and no
+  disclosure. The general application at /apply/<agency-slug> stays
+  available.
+
+====================================================
+7. APPLICANT DATA MODEL
+====================================================
+- Tables:
+  - recruitment_pages, recruitment_form_versions,
+    recruitment_job_openings;
+  - recruitment_applications, recruitment_application_events,
+    recruitment_notes;
+  - recruitment_interviews, recruitment_offers,
+    recruitment_application_documents.
+- Internal tables (no API access): recruitment_application_sessions,
+  recruitment_document_scan_queue, recruitment_intake_principals.
+- Composite FKs on (id, organisation_id) prevent cross-agency references.
+- Application references look like APP-XXXXXXXX (Crockford base-32).
+- A unique index allows one draft per agency, email and opening.
+- Experience, education, references and declared credentials are stored as
+  validated JSONB. Declared credentials are always shown "Unverified
+  (applicant-declared)".
+
+====================================================
+8. PUBLIC SUBMISSION SECURITY
+====================================================
+- Nothing is granted to anon. The intake principal is the only path in.
+- The applicant must verify their email with a 6-digit code before the
+  session can read or write anything.
+- Tokens are 256-bit and stored as SHA-256 hashes in an HttpOnly cookie
+  (Secure outside local development).
+  - Unverified sessions last 30 minutes; verified ones 24 hours.
+  - Codes are hashed, expire after 15 minutes, allow 5 attempts per session
+    and 5 sends per day.
+- Throttles:
+  - 20 starts per client per hour (hashed address);
+  - 500 per agency per hour;
+  - 8 per email per agency per day;
+  - 30 uploads per application per day.
+- A honeypot field and a signed minimum fill time. Bots get a normal-looking
+  answer and nothing is created.
+- Starting gives the same response either way (no enumeration). An existing
+  draft is resumed, never disclosed.
+- Submission is idempotent (submission key; draft → new happens once).
+- The agency is always derived from the slug on the server.
+- Tests:
+  - 360_recruitment.test.sql: anon, outsider, wrong-agency, replay,
+    throttle, unverified session;
+  - tests/integration/recruitment.test.ts.
+
+====================================================
+9. DOCUMENT UPLOAD AND SCANNING
+====================================================
+- PDF, JPEG, PNG or DOCX, up to 10 MB. At most 8 per application and 3 per
+  category.
+- Upload flow:
+  1. The server picks the type from the file name and the declared type.
+  2. It reserves a document row and a signed upload URL.
+  3. The browser gets an HMAC ticket that binds id, path, type and size.
+  4. Completion verifies the ticket (timing-safe), re-downloads the object,
+     and checks size and magic bytes against the signed type.
+  5. It records the SHA-256 hash. A mismatch deletes the object.
+- Scanning reuses the existing pipeline:
+  - /api/internal/documents/scan runs a second pass for recruitment
+    documents, with its own queue, claim and complete RPCs and health
+    RPC;
+  - the dispatch kick also watches the recruitment queue;
+  - Cloudmersive allows DOCX only for DOCX files, and macros are
+    disallowed.
+- Staff open only CLEAN files, with recruitment.documents.view at AAL2.
+  Every open is audited and issues a 60-second signed URL. Storage RLS also
+  refuses unscanned, quarantined, rejected and deleted files.
+- Only the intake principal can purge objects (rejected or deleted rows).
+  Staff cannot delete Storage objects.
+- Bugs found by E2E and fixed:
+  - Every upload was rejected because the type was inferred from the
+    extension-less storage path. It now uses the signed type.
+  - Rejected and deleted objects could not be purged, because Storage
+    DELETE also needs SELECT visibility. Fixed with the intake-principal
+    purge policy, which pgTAP tests.
+
+====================================================
+10. RECRUITMENT PIPELINE
+====================================================
+- Statuses: New, Under review, Shortlisted, Interview, Conditional offer,
+  Hired, Rejected, Withdrawn (plus draft, which only the applicant sees).
+- Transitions are enforced by a trigger:
+  - reopening (rejected or withdrawn → under review) needs a reason;
+  - hired is reachable only through hire, from shortlisted, interview or
+    conditional offer.
+- Every change writes recruitment_application_events (actor, reason, notify
+  flag) and an audit event with ids only.
+- A rejection email is sent only if the recruiter ticks "Notify the
+  applicant".
+- Assigning a recruiter is limited to agency members who hold
+  recruitment.view (recruitment_list_team).
+- Applications workspace:
+  - status tabs with counts;
+  - server-side filters (search, opening, role, recruiter);
+  - cursor pagination ("Older applications" / "Back to newest").
+- Overview:
+  - Received, In progress, Interviews and Hired KPIs over 7, 30 or 90 days;
+  - pipeline bars, a daily series, and recent applications.
+
+====================================================
+11. INTERVIEWS
+====================================================
+- Schedule (in person, phone or video, with start time and time zone,
+  duration, interviewer, location or meeting URL, and internal notes).
+- Reschedule (bumps schedule_version), cancel, complete or no-show, with an
+  outcome.
+- Applicant emails: scheduled, rescheduled and cancelled, once per schedule
+  version.
+- Internal and outcome notes never reach the applicant (pgTAP).
+- No calendar or video integration (out of scope).
+
+====================================================
+12. CONDITIONAL OFFERS
+====================================================
+- Record a conditional offer (role, employment type, expected start date,
+  conditions, internal notes). Status: proposed → accepted, declined or
+  withdrawn. No pay field: pay stays in the agency's existing rate and
+  payroll processes.
+- One open offer per application (unique index).
+- It is a record only: no e-contract, signature or payroll action.
+- An accepted offer does not hire anyone. Hire is a separate step.
+
+====================================================
+13. APPLICANT-TO-WORKER CONVERSION
+====================================================
+- "Hire and onboard" calls recruitment_hire_applicant. It needs
+  recruitment.hire at AAL2, locks the row and is idempotent.
+- Outcomes: invited, existing_worker, linked, already_converted.
+- On invited, the recruiter sees the one-time invitation link, the same
+  pattern as any worker invitation.
+  - Fixed in this phase: the link vanished when the page re-rendered as
+    Hired. The hire panel now keeps one stable slot.
+- The hired panel shows the invitation status through
+  recruitment_hire_invitation_status (status and expiry only).
+  - Fixed in this phase: the page read organisation_invites directly, and
+    that table deliberately has no table policies.
+- The invitation can be resent. The worker record appears after acceptance
+  with a link to the workforce record.
+
+====================================================
+14. DUPLICATE PREVENTION
+====================================================
+- recruitment_find_existing_worker matches on email within the agency.
+  Hire then returns existing_worker, and the recruiter chooses "Hire and
+  link". No second account or worker is created.
+- A repeated hire returns already_converted, and no second invitation is
+  issued (pgTAP).
+- Applications: one draft per agency, email and opening; submission
+  idempotent.
+
+====================================================
+15. WORKER INVITATION INTEGRATION
+====================================================
+- Uses the existing invitation service and the healthcare worker role.
+  Hashed tokens, expiry, rotation on resend, and acceptance with a verified
+  account are unchanged.
+- No worker exists until acceptance. On acceptance the agency_workers row
+  starts in onboarding and is linked back to the application (pgTAP: "no
+  worker exists until the invitation is accepted", then accept → linked).
+- Invitation emails follow the existing delivery setting. Locally, without
+  Resend, the link is shown with "Email delivery is not configured yet"
+  (E2E).
+
+====================================================
+16. COMPLIANCE BOUNDARIES
+====================================================
+- Applicant-declared credentials stay UNVERIFIED and are never written to
+  worker_credentials.
+- Applicant documents are never promoted to credential evidence.
+- Hiring never bypasses compliance or eligibility. Workers start in
+  onboarding, and the existing compliance engine and assignment eligibility
+  apply unchanged.
+- No background, immigration or right-to-work checks and no automated
+  decisions or ranking (out of scope).
+
+====================================================
+17. CAPABILITIES
+====================================================
+  recruitment.view                 admin, recruiter, ops manager
+  recruitment.applications.manage  admin, recruiter, ops manager
+  recruitment.forms.manage         admin, recruiter, ops manager
+  recruitment.jobs.manage          admin, recruiter, ops manager
+  recruitment.interviews.manage    admin, recruiter, ops manager
+  recruitment.documents.view  *    admin, recruiter, ops manager
+  recruitment.hire            *    admin, recruiter, ops manager
+  recruitment.publish         *    admin
+  recruitment.retention.manage *   admin
+  (* = privileged; requires AAL2)
+- Facility roles, healthcare workers and platform administrators: none.
+- Tests: the vocabulary-drift integration test (capability keys);
+  identity-and-organisations integration (the step-up list now includes
+  the four privileged capabilities); 030_roles_capabilities pgTAP.
+
+====================================================
+18. RLS AND TENANT ISOLATION
+====================================================
+- RLS is enabled on every recruitment table, SELECT-only for authenticated
+  users through capability checks within their own organisation.
+- No INSERT, UPDATE or DELETE policies. Drafts are never visible to staff.
+- The internal schema tables have no API access.
+- Storage policies on recruitment-documents:
+  - staff can read clean files only;
+  - the intake principal can read its pending uploads, and can read and
+    delete rejected or deleted files;
+  - no other access.
+- Adversarial pgTAP tests (Agency Alpha and Bravo):
+  - Bravo cannot read, transition, note, hire, open documents or read the
+    hire invitation of Alpha;
+  - a facility user and a worker get nothing;
+  - the intake principal reads no tenant rows;
+  - a retention admin cannot see or delete rejected objects.
+- The security baseline (000) allow-lists every new SECURITY DEFINER
+  function.
+
+====================================================
+19. EMAIL DELIVERY
+====================================================
+- Outbox events:
+  - recruitment_application_received, recruitment_application_submitted
+    (recruiters);
+  - recruitment_interview_scheduled, rescheduled and cancelled;
+  - recruitment_applicant_update.
+- All are delivered by the existing Resend dispatcher.
+- Applicant emails:
+  - carry "You are receiving this because you applied to <agency>";
+  - have no /app links;
+  - never include internal notes (unit and pgTAP tests).
+- The recruiter email links to the applicant record.
+- The verification code is sent directly by the server after commit, with
+  an idempotency key. It is never queued with the code in clear.
+- Development and test builds without email show the code on screen.
+  Preview and production builds never do.
+- Anonymisation deletes the applicant's pending emails.
+
+====================================================
+20. PRIVACY AND RETENTION
+====================================================
+- Privacy notice: written by the agency and required before publishing.
+  The application stores the privacy-notice version and the consent
+  version. The applicant acknowledges before submitting.
+- Agency retention settings, bounded by CHECK constraints:
+  - drafts: 1–90 days, default 30;
+  - unsuccessful applications: 30–2555 days, default 365.
+- Unsubmitted drafts and abandoned uploads expire. They are removed by
+  recruitment_intake_cleanup through POST /api/internal/recruitment/cleanup
+  (bearer RECRUITMENT_MAINTENANCE_SECRET).
+  - The endpoint is NOT SCHEDULED: no destructive job runs without owner
+    approval.
+- Unsuccessful retention is recorded but NOT applied automatically. An admin
+  deletes the data from the record ("Delete applicant data"):
+  - only for rejected or withdrawn applications;
+  - AAL2 is required;
+  - a legal hold blocks it.
+- Anonymisation:
+  - removes PII, answers, notes, reasons, pending emails, documents and
+    their objects;
+  - keeps a de-identified skeleton for counts and audit;
+  - audit metadata holds only {mode}.
+- Hired applicants are never anonymised through recruitment.
+- Access, correction and deletion requests: procedure in
+  RECRUITMENT_DATA_PROTECTION.md §10.
+
+====================================================
+21. COMMERCIAL ENTITLEMENT PREPARATION
+====================================================
+- Recruitment lives inside the agency organisation. No separate
+  organisation, commercial account or subscription.
+- Not marked free or paid. No applicant limits. No payment integration.
+- Future hook, documented in RECRUITMENT_DOMAIN_MODEL.md and NOT
+  implemented:
+  - one internal.organisation_has_entitlement(org, 'recruitment') check;
+  - it reads customer_accounts;
+  - it is called by recruitment_ensure_setup, by
+    recruitment_set_page_published(true) and by
+    recruitment_intake_get_page;
+  - when not entitled, staff keep read access to existing data.
+
+====================================================
+22. ACCESSIBILITY AND LOCALIZATION
+====================================================
+- Accessibility:
+  - each step has one h2, and focus moves to it after navigation (not on
+    first load);
+  - labelled inputs, with errors linked through aria-describedby and
+    aria-invalid;
+  - error summaries use role=alert;
+  - required checkbox groups announce their error;
+  - keyboard-only flow; submit is disabled until the acknowledgement is
+    ticked.
+- Mobile: the full flow runs on the mobile-chromium project. The
+  application detail page scrolls its tabs horizontally instead of
+  overlapping the side column (found and fixed through E2E).
+- Localisation:
+  - en-US and en-GB vocabulary: Résumé/CV, ZIP code/Postcode,
+    State/County, mi/km, phone and postcode examples;
+  - spelling goes through localizeTerms;
+  - dates, numbers and pay use Intl in the agency locale.
+- Brand: Manrope and Inter; weights 700/600/400–500 only; locked visual
+  system primitives; teal only for primary actions and selection; no
+  AI-centric copy.
+
+====================================================
+23. TEST RESULTS
+====================================================
+(local stack, 2026-12-25, after the final code changes)
+- npm run format:check ............ PASS
+- npm run lint (max-warnings 0) ... PASS
+- npm run typecheck ............... PASS
+- npm test (unit) ................. PASS 41 files, 531 tests (new:
+  recruitment.test.ts, recruitment-intake-session.test.ts; updated:
+  notifications, workspace-navigation, document-scanning)
+- npm run build ................... PASS
+- npm run check:bundle ............ PASS (no secrets in browser files)
+- npm run check:migrations ........ PASS (81 files)
+- supabase db reset ............... PASS
+- supabase db lint --level warning  PASS (no issues)
+- npm run db:types ................ regenerated
+- supabase test db (pgTAP) ........ PASS 41 files, 1967 tests
+  (360_recruitment: 117)
+- npm run test:integration ........ PASS 24 files, 153 tests (new:
+  recruitment.test.ts; updated: identity-and-organisations step-up list)
+- Playwright recruitment.spec.ts .. PASS 4/4 (desktop and mobile golden
+  path and unavailable page)
+- Playwright full suite ........... PASS after one intended-change fix:
+  - first run: 370 passed, 2 failed, 16 did not run, 14 skipped;
+  - the 2 failures were workspace-shell's expected agency-admin navigation,
+    which lacked the new "Recruitment" item; the expectation was updated;
+  - the 16 were the serial tests after that failure;
+  - rerun of workspace-shell.spec.ts: 18/18 passed (both projects);
+  - the 14 skips are existing per-project conditional skips, unchanged by
+    this phase.
+Notes:
+- The recruitment E2E is skipped unless RECRUITMENT_INTAKE_EMAIL is set.
+  Locally, register the principal with `npm run dev:recruitment-intake`
+  and pass its three env lines to the test server only. .env.local is not
+  modified.
+- One pgTAP fixture was hardened during validation. The scan claim now
+  picks the test's own document, because a reused local queue can hold
+  other rows.
+
+====================================================
+24. MIGRATION LIST
+====================================================
+  20261020100000_recruitment_vocabulary.sql  enums, notification events,
+                                             capabilities, role mappings
+  20261020100100_recruitment_tables.sql      tables, triggers, RLS, bucket,
+                                             Storage policies
+  20261020100200_recruitment_intake.sql      intake principal, sessions,
+                                             codes, drafts, uploads,
+                                             submission, cleanup, purge
+  20261020100300_recruitment_rpcs.sql        staff RPCs, hire, retention,
+                                             overview, scanning,
+                                             notification templates
+- All four are additive.
+- No existing records are changed, and nothing is backfilled or
+  published.
+- Agencies, facilities, workers, credentials, shifts, timesheets,
+  commercial accounts, platform administration and relationships are
+  preserved.
+
+====================================================
+25. DEPLOYMENT ORDER (owner-run; NOT performed)
+====================================================
+1. Back up production.
+2. supabase db push for the four migrations above.
+3. npm run db:types and confirm there is no drift.
+4. Register the production intake principal:
+   - create a dedicated Auth user with a long random password and a
+     confirmed email;
+   - as the database owner, run
+     internal.register_recruitment_intake('<user id>', 'Production
+     intake'), which suspends its profile.
+   - Never reuse a person's account.
+5. Set server environment variables:
+   - RECRUITMENT_INTAKE_EMAIL and RECRUITMENT_INTAKE_PASSWORD (≥24
+     characters);
+   - RECRUITMENT_MAINTENANCE_SECRET (≥32 characters, optional until the
+     cleanup job is approved);
+   - APP_BASE_URL (https, the production origin; needed for share links
+     and QR codes).
+6. Deploy the application.
+7. Confirm the scan worker runs and that recruitment_document_scan_health
+   reports nothing stuck.
+8. Do NOT schedule /api/internal/recruitment/cleanup until owner approval
+   (§29).
+
+====================================================
+26. PRODUCTION SMOKE-TEST CHECKLIST
+====================================================
+[ ] An agency admin sees Recruitment in the navigation. A facility user and
+    a worker do not.
+[ ] Get started sets up recruitment. Publishing without a privacy notice is
+    refused. Publishing with one works (AAL2).
+[ ] /apply/<slug> shows the agency branding and the CHELTH footer. An
+    unknown slug shows "not available".
+[ ] The QR code downloads and encodes the https production URL (not
+    localhost or a preview domain).
+[ ] Test applicant (a fictional, controlled mailbox): the code email
+    arrives, the draft resumes after reload, a PDF upload is scanned clean,
+    submission returns APP-…, and the confirmation email arrives.
+[ ] The recruiter gets the "New application" email. The application appears
+    with filters working.
+[ ] Shortlist → schedule an interview → the applicant gets the email →
+    record an offer.
+[ ] Open the document (AAL2). An audit event is recorded.
+[ ] Hire and onboard → the invitation is sent → the applicant accepts → the
+    worker is in onboarding and credentials are Unverified.
+[ ] Withdraw the test application, delete the applicant data, and confirm
+    the objects are removed.
+[ ] Remove the test agency's published state if it was a real agency.
+
+====================================================
+27. KNOWN LIMITATIONS
+====================================================
+- Unsuccessful-application retention is recorded, not enforced. Deletion
+  is manual, from the record.
+- The cleanup endpoint exists but is not scheduled. Expired drafts and
+  abandoned uploads stay until it runs.
+- QR codes and copyable links need APP_BASE_URL. Without it, the page shows
+  a notice and no QR code.
+- The intake principal must be registered by an operator in each
+  environment. Without it, public pages show "not available" and the
+  recruitment E2E is skipped.
+- DOCX scanning relies on the per-call Cloudmersive file-type policy (macros
+  disallowed). It is exercised by unit tests with a simulated provider,
+  not against the live provider.
+- There is no automated review of custom-question wording. The agency is
+  responsible for not asking for protected data.
+- There is no applicant self-service portal (status, withdraw, data
+  request). These are handled by the agency.
+- The commercial entitlement hook is documented, not implemented.
+
+====================================================
+28. DEFERRED FEATURES
+====================================================
+- AI ranking or matching, automated decisions, background, immigration or
+  right-to-work checks.
+- Job-board syndication, e-contracts and signatures, payroll tax forms,
+  calendar and video integrations, payments.
+- An applicant portal, bulk actions, CSV export, saved filters, interview
+  scorecards and offer letters.
+- Automated retention enforcement with a dry-run report.
+- Custom domains for application pages. A per-agency logo upload.
+
+====================================================
+29. OWNER DECISIONS REQUIRED
+====================================================
+1. Approve and schedule the cleanup job (drafts, abandoned uploads,
+   leftovers) after a policy review.
+2. Decide whether to automate unsuccessful-application retention
+   (proposal: a dry-run report, then anonymisation).
+3. Confirm the retention bounds against US and UK recordkeeping obligations
+   (legal review; the bounds are technical, not legal advice).
+4. Approve production intake-principal registration and the environment
+   variables.
+5. Decide whether recruitment is a paid module, and when to implement the
+   entitlement hook.
+6. Decide whether custom questions need review or a blocklist.
+7. Approve the migrations for production (supabase db push) and the
+   deployment.
+
+PRODUCTION DEPLOYMENT: NOT PERFORMED. Nothing was committed, pushed or
+merged.

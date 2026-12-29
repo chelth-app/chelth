@@ -175,7 +175,15 @@ test.describe.serial("P0-E9-3F localization, pricing, timezone and facility phot
     await expect(lagos.getByTestId("display-timezone")).toHaveText("Africa/Lagos");
     await expect
       .poll(async () => {
-        const { data } = await world.wendy.client.from("profiles").select("timezone").single();
+        // Read Wendy's own row by id. An unfiltered read makes RLS evaluate
+        // can_view_profile for every profile on the instance. As test users
+        // pile up, that query can hit the 8 s statement timeout, and then
+        // `data` comes back null (P0-E9-4A.3-R2).
+        const { data } = await world.wendy.client
+          .from("profiles")
+          .select("timezone")
+          .eq("id", world.wendy.userId)
+          .single();
         return data?.timezone;
       }, AFTER_ACTION)
       .toBe("Africa/Lagos");

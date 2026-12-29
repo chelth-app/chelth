@@ -1,0 +1,555 @@
+P0-E9-4A.3-R1 — RECRUITMENT COMPLETION, BRANDING AND ONBOARDING CONTINUITY
+CHELTH — Healthcare Workforce Operations
+Date: 2026-12-25
+Branch: p0-e8-visual-implementation (uncommitted; not deployed)
+
+Summary
+-------
+- Agencies can upload, replace and remove their own logo. The public
+  application page leads with the agency (logo or name, headline,
+  introduction, accent, openings, general application). Chelth appears
+  only as "Powered by" in the footer.
+- A hired applicant who accepts the invitation reviews their application
+  details on My Onboarding:
+  - they choose which name to keep;
+  - declared credentials become UNVERIFIED drafts in their own
+    credentials;
+  - clean application documents can be copied in as new, re-scanned
+    evidence.
+  Normal agency verification still decides eligibility.
+- The Retention preview shows aggregate counts only. It deletes nothing
+  and schedules nothing.
+- The database refuses custom questions that ask for bank or card
+  details, passwords or government identity numbers. The builder also
+  shows advisory wording warnings.
+- Final hiring moved off the Recruiter role. Agency Admin, Operations
+  Manager and the new add-on role Hiring Authority hold it, enforced by
+  the database at AAL2.
+- Static, unit, pgTAP and integration checks pass on a fresh local
+  database. Neither full Playwright run was clean: run 1 had 4 failures
+  and run 2 had 3. All recruitment E2E tests passed in both runs. Full
+  regression is NOT certified (§9).
+  [Corrected 2026-12-26 in P0-E9-4A.3-R2: this line previously claimed a
+  clean full Playwright run, which §9 contradicts. The evidence in §9 is
+  unchanged.]
+- Nothing was committed, pushed, merged, deployed or changed in
+  production.
+
+====================================================
+1. BASELINE (REVIEWED BEFORE CHANGES)
+====================================================
+Reviewed: docs/reports/P0-E9-4A3-recruitment-applicant-management.txt,
+docs/architecture/RECRUITMENT_DOMAIN_MODEL.md and
+docs/security/RECRUITMENT_DATA_PROTECTION.md.
+
+Baseline state (end of 4A.3, all uncommitted):
+- Four recruitment migrations (20261020100000–100300).
+- pgTAP 360_recruitment (117).
+- Recruitment unit, integration and E2E suites.
+- The 4A.3 final validation passed (pgTAP 41 files / 1967; unit 531;
+  integration 153). Its Playwright run had 370 passed and 2 failed (the
+  nav list). Those were fixed and re-run separately, as that report
+  states.
+
+All 4A.3 behaviour is preserved. The only intentional change to it is
+that the Recruiter role no longer hires (§6).
+
+Gaps found in the audit:
+- No agency logo.
+- The hire hand-off transferred only the discipline. Name, start date,
+  credentials and documents had to be entered again.
+- Declared credentials on the public form are free text with no
+  credential type. Nothing could map them to credential types.
+- No retention reporting.
+- No question safeguards.
+- Recruiter held recruitment.hire.
+
+====================================================
+2. CHANGES
+====================================================
+Database — supabase/migrations/20261027100000_recruitment_completion.sql
+  1. Hiring authority: new role agency.hiring_authority (view + hire);
+     recruitment.hire removed from agency.recruiter.
+  2. Logo:
+     - internal.recruitment_png_ok;
+     - table recruitment_page_logos, whose bytes are never column-granted;
+     - recruitment_set_logo / _remove_logo / _get_logo /
+       _intake_get_logo;
+     - recruitment_intake_get_page returns logo_version.
+  3. Question safeguards: internal.recruitment_prohibited_request and
+     internal.recruitment_form_prohibited; recruitment_save_form raises
+     CHK11.
+  4. recruitment_retention_preview.
+  5. Onboarding continuity:
+     - applications.worker_details_confirmed_at, plus 3 new event kinds;
+     - recruitment_onboarding_transfers (provenance);
+     - internal.recruitment_document_reuse_grants (RLS on, no grants);
+     - recruitment_worker_onboarding / _confirm_details /
+       _draft_credential / _begin_document_copy /
+       _record_document_copy;
+     - the Storage read policy accepts a live grant;
+     - the link trigger sets start_date from the offer, only when it is
+       empty.
+  All new functions are SECURITY DEFINER with search_path '', revoked
+  from public/anon/authenticated, and granted only where intended. They
+  were added to the 000_security_baseline allow-list.
+
+Server and UI
+  - src/lib/images/logo.ts: signature-first, bounded logo
+    normalisation (sharp 0.35.5, declared exactly in package.json).
+  - Logo routes:
+    - POST/GET /app/organisations/[id]/recruitment/sharing/logo (staff,
+      same-origin, streamed size cap);
+    - GET /apply/[slug]/logo.png (public, published only).
+  - src/lib/security/same-origin.ts, shared with financial exports.
+  - Page and sharing:
+    - Branding panel: preview, upload, replace, remove, fallback;
+    - Retention preview panel.
+  - Public page header shows the logo, or the accent bar and name as the
+    fallback. The general flow is titled "General application to
+    <agency>".
+  - Form builder: inline blocking of prohibited questions plus advisory
+    warnings. The server error CHK11 is shown if reached.
+  - Application detail: a Recruiter without hiring authority sees who can
+    hire in place of the hire panel.
+  - Worker: new My Onboarding page. The post-acceptance redirect goes
+    there while a review is pending, and My Shifts shows a banner.
+  - Credentials: evidence upload logic was extracted to
+    src/features/credentials/evidence-upload.ts, reused unchanged by
+    the worker's own upload and by document reuse.
+  - Error codes: CHK11 RECRUITMENT_QUESTION_PROHIBITED, CHK12
+    RECRUITMENT_LOGO_INVALID. New audit actions and event labels.
+
+Fixes made while testing R1 (all included above):
+  - The worker could not draft a free-text declaration. It now asks the
+    worker which credential type it is (p_credential_type_key); that
+    choice is the explicit confirmation.
+  - The organisations actions no longer import the recruitment feature,
+    which had created an import cycle. The redirect calls the RPC
+    directly.
+  - The logo file input and its button shared an accessible name. The
+    input is now "Logo image file".
+  - The site-wide proxy CSP replaces a route's own CSP. The ineffective
+    per-route "sandbox" CSP was removed, so the code makes no false
+    claim. Logos are served image/png with nosniff and same-origin CORP
+    under the site CSP.
+  - Advisory warnings were narrowed after false positives on clinical
+    wording: "cardiac arrest", "senior citizens", "administering
+    medications", "working with children", "mental illness", "Temple
+    Health", "disability care".
+
+====================================================
+3. APPLICANT → WORKER FIELD MAPPING
+====================================================
+The hire/invitation flow was audited. Hire calls create_organisation_invite
+(healthcare_worker role, membership.invite + role ceiling). No worker
+exists until acceptance. On acceptance the trigger
+internal.link_recruitment_conversion sets converted_worker_id. The link
+is explicit, never by email lookup.
+
+Field                               Collected  Worker field              Transferred                 Re-entry
+----------------------------------  ---------  ------------------------  --------------------------  --------------------
+First / preferred / last name       yes        profiles.display_name     only if worker chooses it   no (one click)
+Email                               yes        auth email                no (invite bound to it)     no (signs up with it)
+Professional role (discipline)      yes        agency_worker_disciplines yes, at acceptance (4A.3)  no
+Offer expected start                staff      agency_workers.start_date yes, only if empty (R1)    no
+Declared licences / certificates    yes        credentials (draft)       on worker confirmation     type/number/dates only
+Clean PDF/JPEG/PNG documents        yes        credential evidence       worker-chosen copy, rescan no upload needed
+Phone, city, region, postcode       yes        none                      no (no field)              n/a (not modelled)
+Country                             yes        none                      no (no field)              n/a
+Experience, specialties, settings   yes        none                      no (no field)              n/a
+Availability / earliest start       yes        none                      no (not modelled)          n/a
+Education, employment history       yes        none                      no                         n/a
+References, screening answers       yes        none                      never                      n/a
+Notes, interviews, offer notes/     staff      none                      never (never shown)        n/a
+conditions, rejection reasons
+
+Safeguards:
+- Verified identity: the invitation is accepted with a confirmed account
+  for the invited email.
+- Same agency and an explicit application → worker link:
+  internal.recruitment_worker_application requires that the application
+  is hired and not anonymised, that converted_worker_id is the caller's
+  current, non-terminated worker record in that agency, and that the
+  caller is an active member.
+- Anyone else gets null. pgTAP covers another person, staff and another
+  agency.
+- Confirmed data is never overwritten without an explicit choice: the
+  name changes only on "Use the application name", and the start date
+  only when empty.
+- No sensitive data in URLs. The page URL is /my-onboarding.
+- Audit metadata holds ids and flags only (pgTAP checks names, emails,
+  file names and paths).
+
+====================================================
+4. CREDENTIAL REUSE DECISIONS
+====================================================
+- Drafts:
+  - recruitment_worker_draft_credential calls the normal create_credential
+    (and share_credential when ticked) AS THE WORKER, so every type rule
+    applies (jurisdiction, number, dates).
+  - The result is an unverified DRAFT: nothing is submitted or verified,
+    and pgTAP checks there are zero verifications.
+  - One draft per declaration (CH409). Provenance goes in
+    recruitment_onboarding_transfers.
+- Free-text declarations: the public form never collected a credential
+  type, so the worker picks the type at onboarding. Unknown types are
+  refused (CH400).
+- Documents:
+  - Reuse is a COPY. The worker chooses one clean PDF/JPEG/PNG of their
+    own application for one of their own draft versions.
+  - The database grants a 5-minute read of exactly that object.
+  - The server downloads it as the worker, re-checks size and signature
+    (MAX_DOCUMENT_BYTES, contentMatchesMimeType), and uploads it through
+    the normal evidence flow: new worker-owned object, new scan.
+  - The server then records provenance and drops the grant.
+  - The recruitment file is not moved, so recruitment retention can never
+    delete the worker's evidence.
+- No auto-promotion. The agency still opens, reviews and records the
+  decision; activation and assignment eligibility are unchanged.
+- Deferred: none of §3 of the spec needed significant architecture
+  changes.
+
+====================================================
+5. LOGO ARCHITECTURE
+====================================================
+Upload (Agency Admin, recruitment.publish, AAL2):
+  browser → same-origin POST (origin check, streamed ≤ 2 MB + 64 KB)
+  → processLogo:
+    1. file signature is PNG, JPEG or WebP (SVG, GIF, PDF and
+       executables are refused first);
+    2. header bounds: ≤ 4096 px a side, ≤ 16.7 MP, one frame,
+       aspect ≤ 8:1;
+    3. decode with a pixel limit;
+    4. re-encode to a PNG of at most 600×300 and 512 KB.
+  → recruitment_set_logo:
+    - re-verifies the PNG: chunk allow-list IHDR/PLTE/tRNS/pHYs/IDAT/IEND,
+      IHDR dimensions match;
+    - rate limit 30 a day;
+    - audit with width, height and bytes only.
+Storage: one DB row per agency. The bytes are never column-granted, and
+  no bucket, path or identifier exists.
+Public: /apply/[slug]/logo.png
+  - goes through the intake principal: published page and active agency
+    only, otherwise 404;
+  - the page references ?v=<16 hex of sha256>;
+  - responses are image/png with nosniff, same-origin CORP and a 5-minute
+    public cache.
+The Chelth Shift Mark is unchanged and used only in the footer
+("Powered by").
+
+====================================================
+6. HIRING PERMISSIONS
+====================================================
+Role                         review/shortlist/interview/offer   final hire (AAL2)
+---------------------------  ---------------------------------  -----------------
+Agency Admin                 yes                                yes
+Operations Manager           yes                                yes
+Recruiter                    yes                                no (R1)
+Recruiter + Hiring Authority yes                                yes
+Scheduler, workers, facility no                                 no
+
+Delegation reuses the existing role model: an admin adds "Hiring
+Authority" to a member from Settings → Team. This goes through
+assign_membership_role (role.assign, role ceiling, no self-assignment,
+audited role.assigned). No per-person permission engine was added.
+
+Hiring Authority is designed as an add-on to Recruiter, because issuing
+the invitation also needs membership.invite. Enforcement is in the
+database (recruitment_hire_applicant: CH403 without recruitment.hire,
+CH402 without AAL2). The UI only explains who can hire.
+
+====================================================
+7. RETENTION LIFECYCLE
+====================================================
+Retention preview (recruitment.retention.manage, AAL2, own agency) shows
+counts only:
+- expired drafts, abandoned uploads, files awaiting removal;
+- rejected and withdrawn applications past retention (legal hold
+  excluded);
+- legal holds, past retention and total;
+- hired applicants (excluded) and quarantined files;
+- eligible objects and their bytes.
+It deletes nothing and schedules nothing, and makes no legal assumptions.
+
+Hired applicants: the application and its recruitment documents are
+excluded from recruitment deletion. Worker evidence is an independent
+copy (§4).
+
+Records with no lifecycle yet (owner decision, §12):
+- hired applications and their documents;
+- worker records, credentials and credential documents (workforce
+  retention covers only attendance evidence);
+- quarantined recruitment files (kept, never served, never purged);
+- anonymised application skeletons and events.
+
+====================================================
+8. SECURITY TESTS
+====================================================
+New pgTAP: supabase/tests/security/370_recruitment_completion.test.sql
+(116 tests).
+- Hiring authority:
+  - role contents;
+  - recruiter and scheduler refused at AAL2;
+  - delegated authority needs AAL2;
+  - delegation is audited;
+  - a recruiter cannot self-delegate or delegate;
+  - concurrent or repeated hires issue one invitation.
+- Logo:
+  - AAL1, recruiter and another agency refused;
+  - JPEG, SVG, tEXt, eXIf and bad dimensions refused (CHK12);
+  - replace keeps one row;
+  - bytes are not selectable;
+  - metadata is tenant-isolated;
+  - only published pages serve a logo (and not for a suspended agency);
+  - anonymous and ordinary users cannot call it;
+  - audit carries no content;
+  - removal falls back.
+- Question safeguards:
+  - blocked and allowed phrases, including healthcare wording;
+  - CHK11 on label, help and options;
+  - refused saves create no version.
+- Retention preview:
+  - AAL2, recruiter and another agency refused;
+  - counts, legal hold, expired drafts, hired excluded;
+  - aggregate keys only;
+  - deletes nothing.
+- Onboarding:
+  - nothing is shown before acceptance;
+  - start date carried over;
+  - application name shown;
+  - no notes, offer conditions, contact or location details;
+  - other person, staff and other agency get null;
+  - staff cannot confirm;
+  - the name changes only on choice;
+  - free-text declarations need a type, and an unknown type is refused;
+  - drafts are unverified and created once only;
+  - the document grant gives exactly one file to the worker and nobody
+    else;
+  - audit carries no names, emails, file names or paths.
+- §7 regression:
+  - replayed and cross-session codes refused;
+  - five wrong attempts lock the code;
+  - unverified sessions cannot save;
+  - expired sessions refused;
+  - oversized and SVG uploads refused;
+  - completion without an object refused;
+  - signature mismatch rejected;
+  - another session cannot touch a document;
+  - quarantined files are never openable;
+  - closed opening, unpublished page and suspended agency accept nothing;
+  - a replayed submission creates nothing.
+Already covered by 360 and kept passing:
+- anonymous table and RPC denial and intake boundaries;
+- cross-agency documents, notes, pipeline and hire;
+- existing-worker linking;
+- hired records cannot be deleted;
+- legal hold.
+Updated:
+- 000_security_baseline: allow-list.
+- 360: the fixture recruiter is explicitly given Hiring Authority,
+  because recruiters no longer hire by default.
+Unit:
+- recruitment-logo: 14 tests (signatures, SVG, GIF, executables,
+  polyglot, bomb, bounds, animated, EXIF and tEXt stripping, truncation,
+  size).
+- recruitment-questions: 62 tests.
+Integration:
+- SQL/TypeScript parity on the shared 35 cases;
+- the role vocabulary matches the database, and only admin, ops manager
+  and hiring authority hire;
+- anonymous callers refused on the new RPCs.
+E2E (tests/e2e/recruitment-golden-path.spec.ts):
+- the full §8 golden path;
+- a rejected application on legal hold → preview → deletion;
+- a withdrawn application.
+The hired application is never withdrawn or deleted.
+
+====================================================
+9. FULL REGRESSION (fresh local database, after all final code changes)
+====================================================
+RESULT: NOT CLEAN.
+Two complete Playwright runs, both after the final code change. Neither
+passed in full, so no clean complete Playwright run is claimed. Results
+are reported per run and are not merged across reruns.
+
+Static, database and Node suites, run once in order on a fresh `supabase
+db reset` (all rc=0):
+  db reset ................................................. pass
+  intake principal registration ............................ pass
+  db types regenerated; diff against committed types ....... no drift
+  format / lint / typecheck ................................ pass
+  unit (vitest) ............................ 43 files, 607 tests, pass
+  build (next build) / bundle check ........................ pass
+  migration check / supabase db lint ....................... pass
+  pgTAP ................................... 42 files, 2083 tests, pass
+                         (includes 360_recruitment, 370_recruitment_completion)
+  integration ............................. 24 files, 156 tests, pass
+
+Playwright, full suite (desktop-chromium + mobile-chromium), fresh
+`next start` server on port 3100, workers 4, retries 0, intake env given
+to the test process so the recruitment suites RUN rather than skip.
+
+Run 1 (QA screenshot capture on): rc=1, 59.1 min
+  378 passed, 4 failed, 14 skipped, 10 did not run
+  failed:
+   - [desktop] final-sweep "agency and finance frames": 300 s test timeout
+   - [mobile]  final-sweep "agency and finance frames": timeout inside the
+               full-page screenshot capture
+   - [mobile]  shifts-assignments Flow 1: shift detail heading not shown
+               within 5 s after "Create shift" (action still pending)
+   - [mobile]  workforce-facilities "a new worker onboards from an invite on
+               a phone viewport": "Operations Overview" heading not shown
+               within 5 s after create-agency (action still pending)
+  did not run (10): serial follow-ons of the failed tests above.
+
+Run 2 (no code changes, screenshot capture off): rc=1, 46.2 min
+  384 passed, 3 failed, 14 skipped, 5 did not run
+  failed:
+   - [desktop] shifts-assignments Flow 1: same symptom as run 1's mobile
+               failure (heading not shown within 5 s, form submit pending)
+   - [mobile]  localization-pricing-timezone "timezone: automatic follows
+               the device; manual is kept; back to the device": stored
+               timezone not read back as Africa/Lagos within 20 s
+   - [mobile]  overview-fidelity "Shifts List and Calendar ... Shift
+               Details open": "Shift sections" navigation not shown in 5 s
+  did not run (5): shifts-assignments Flows 2-5 (desktop, serial after
+               Flow 1) and localization "workspace spelling ..." (mobile,
+               serial).
+
+Skipped (14, same in both runs): skipped on purpose per project, not
+recruitment: worker-fidelity x2 (desktop); on mobile foundation keyboard
+x2, financial/financial-adjustments/pricing visuals x6, settings x3,
+workspace-width x1.
+
+Recruitment certification: recruitment.spec.ts (2 tests) and
+recruitment-golden-path.spec.ts (2 tests) EXECUTED and PASSED on both
+projects in BOTH runs: 8/8 per run, 0 skipped.
+
+Failure assessment (a judgment, not proof):
+- None of the 7 failing tests is in a file this change touches. Each one
+  passed in the other run: final-sweep and workforce-facilities in run 2,
+  localization and overview-fidelity in run 1, and shifts Flow 1 on the
+  other project each time.
+- None hit an error page or server error. Each is a 5-20 s wait timing
+  out under 4-worker load.
+- So they look like load-sensitive timing rather than R1 regressions. A
+  clean full run is still outstanding, and the regression cannot be
+  certified until one exists.
+
+====================================================
+10. MIGRATION LIST (apply in this order)
+====================================================
+  20261020100000_recruitment_vocabulary.sql
+  20261020100100_recruitment_tables.sql
+  20261020100200_recruitment_intake.sql
+  20261020100300_recruitment_rpcs.sql
+  20261027100000_recruitment_completion.sql   (R1)
+
+====================================================
+11. LIMITATIONS
+====================================================
+- Question safeguards are phrase checks. They miss rephrasings and other
+  languages, and they are not legal review. Warnings are advisory only.
+  Nothing here guarantees employment-law compliance.
+- Worker contact, location, experience and availability are not modelled,
+  so those application fields are not carried over (§3).
+- The public form still collects free-text credentials. The type is
+  chosen at onboarding, not at application.
+- Logos accept PNG, JPEG and WebP only, and are stored at most 600×300.
+  Transparency is kept, colour profiles are not.
+- The logo route's response falls under the site CSP. A per-route
+  sandbox CSP is not possible without changing the proxy.
+- The retention preview estimates bytes from Storage metadata. It is a
+  preview, not an enforcement job.
+- Records listed in §7 have no lifecycle.
+
+====================================================
+12. OWNER DECISIONS
+====================================================
+1. Approve, or keep off, the cleanup schedule and any automatic
+   enforcement of unsuccessful-application retention (preview first).
+2. Define a lifecycle for hired applications and documents, worker
+   records, credentials, credential documents and quarantined files.
+3. Decide whether to add worker contact, location and availability
+   fields, so more application data can carry over.
+4. Decide whether question warnings need human review, or should block
+   in particular jurisdictions.
+5. Confirm who should hold Hiring Authority at each agency. Recruiters
+   who hired in local testing no longer can.
+6. Confirm recordkeeping periods per jurisdiction (e.g. US EEOC/OFCCP,
+   UK GDPR storage limitation).
+
+====================================================
+13. DEPLOYMENT INSTRUCTIONS
+====================================================
+See docs/runbooks/RECRUITMENT_DEPLOYMENT.md. It covers:
+- backup and the production migration dry run (`supabase db push
+  --linked --dry-run`), then apply;
+- creation of the intake principal, and its exact registration:
+    select internal.register_recruitment_intake('<user id>', 'Production intake');
+- Vercel env vars: RECRUITMENT_INTAKE_EMAIL, RECRUITMENT_INTAKE_PASSWORD
+  (≥ 24), APP_BASE_URL, and RECRUITMENT_MAINTENANCE_SECRET (leave unset
+  while cleanup is not approved);
+- verification of the public route, logo storage, email, scanner,
+  retention preview and hiring authority;
+- rollback.
+No secret appears in the runbook or this report. Nothing was deployed.
+
+====================================================
+14. SCREENSHOTS
+====================================================
+Captured with qaScreenshot (QA_SCREENSHOTS_DIR) during full Playwright
+run 1 (§9). Not saved to the repository, following earlier reports. They
+are kept outside it in the session scratch folder (qa-r1/, 528 files).
+
+R1 captures, each at 1280 px and 412 px:
+  e94a3r1-branding           Page and sharing (Branding, Retention preview)
+  e94a3r1-form-safeguards    blocked question and wording warning
+  e94a3r1-public-page        public page: agency logo and name first,
+                             "General application to <agency>"
+  e94a3r1-hired              hire with the invitation link
+  e94a3r1-onboarding         My Onboarding (name choice, start date)
+  e94a3r1-retention-preview  legal hold and hired counts
+  e94a3r1-assigned           eligible worker assigned to the shift
+
+Visual QA:
+- Agency branding leads. Chelth appears only as "Powered by" plus the
+  canonical mark.
+- Manrope/Inter with 600 headings (no new heavier weights), no gradients
+  or glow added, teal only for actions.
+- Status colours match states, and the phone layout keeps its hierarchy.
+
+====================================================
+FINAL STATUS
+====================================================
+AGENCY BRANDING ................... COMPLETE
+APPLICANT DATA CONTINUITY ......... COMPLETE
+CREDENTIAL REUSE .................. COMPLETE (unverified drafts and
+                                    re-scanned evidence only)
+RETENTION PREVIEW ................. COMPLETE (read-only, nothing
+                                    scheduled)
+CUSTOM QUESTION SAFEGUARDS ........ COMPLETE (no compliance guarantee)
+HIRING AUTHORITY .................. COMPLETE (enforced in the database,
+                                    AAL2)
+PUBLIC INTAKE SECURITY ............ VERIFIED (pgTAP 370 §S, E2E)
+TENANT ISOLATION .................. VERIFIED (pgTAP 360/370, integration)
+FULL REGRESSION ................... NOT CLEAN: all static, unit, pgTAP and
+                                    integration suites pass; Playwright
+                                    run 1: 4 failed, run 2: 3 failed, none
+                                    in recruitment and none repeating
+                                    identically; a clean full run is
+                                    still outstanding
+READY FOR COMMIT .................. NO, until a clean full Playwright run
+                                    exists, or the owner accepts the
+                                    failures listed in §9
+READY FOR PRODUCTION CONFIGURATION  YES, following
+                                    docs/runbooks/RECRUITMENT_DEPLOYMENT.md
+                                    after commit and review
+PRODUCTION DEPLOYMENT ............. NOT PERFORMED
+
+[Added 2026-12-26] Superseded regression status: P0-E9-4A.3-R2 diagnosed
+these failures and corrected the application and test defects. It then
+obtained one certified clean complete run after all final changes. See
+docs/reports/P0-E9-4A3-R2-regression-workforce-audit.txt §3-§6. The R1
+evidence above is unchanged.

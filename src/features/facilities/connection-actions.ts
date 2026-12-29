@@ -2,15 +2,19 @@
 
 import type { Route } from "next";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { clearPendingInviteToken, readPendingInviteToken } from "@/features/organisations";
+import {
+  buildInvitationUrl,
+  clearPendingInviteToken,
+  readPendingInviteToken,
+} from "@/features/organisations";
 import { type ActionState, runAction } from "@/lib/actions/run-action";
 import { requireAuthIdentity } from "@/lib/auth/session";
 import { getEmailSender } from "@/lib/email";
 import { AppError } from "@/lib/errors";
 import { logger } from "@/lib/logging";
+import { trustedAppOrigin } from "@/lib/security/trusted-app-origin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formDataToObject, parseInput } from "@/lib/validation";
 
@@ -35,13 +39,9 @@ export type ConnectionInviteResult = {
   inviteUrl: string | null;
 };
 
-async function requestOrigin(): Promise<string> {
-  const origin = (await headers()).get("origin");
-  if (!origin) throw new AppError("INTERNAL", { internalMessage: "Missing Origin header" });
-  return origin;
-}
-
 async function deliverConnectionInvite(input: {
+  /** trustedAppOrigin(), resolved before the invitation was issued (SEC1). */
+  origin: string;
   inviteId: string;
   email: string;
   token: string;
@@ -49,7 +49,7 @@ async function deliverConnectionInvite(input: {
   agencyName: string;
   facilityName: string;
 }): Promise<ConnectionInviteResult> {
-  const inviteUrl = `${await requestOrigin()}/invite/${input.token}`;
+  const inviteUrl = buildInvitationUrl(input.origin, input.token);
   const result = await getEmailSender().send(
     buildFacilityConnectionEmail({
       to: input.email,
@@ -94,6 +94,8 @@ export async function inviteFacilityConnectionAction(
   return runAction("facilities.inviteConnection", async () => {
     const input = parseInput(inviteFacilityConnectionSchema, formDataToObject(formData));
     await requireAuthIdentity();
+    // SEC1: links use the trusted origin; checked before anything is issued.
+    const origin = trustedAppOrigin();
     const supabase = await createSupabaseServerClient();
     const email = input.email.trim().toLowerCase();
     const { data, error } = await supabase.rpc("invite_facility_connection", {
@@ -107,6 +109,7 @@ export async function inviteFacilityConnectionAction(
     // No revalidation here: the form shows the outcome (and, when the email was
     // not sent, the one-time link to share); the page shows "Pending" on the next visit.
     return deliverConnectionInvite({
+      origin,
       inviteId: issued.invite_id,
       email,
       token: issued.invite_token,
@@ -124,6 +127,8 @@ export async function resendFacilityConnectionAction(
   return runAction("facilities.resendConnection", async () => {
     const input = parseInput(facilityConnectionInviteSchema, formDataToObject(formData));
     await requireAuthIdentity();
+    // SEC1: checked before the token is rotated.
+    const origin = trustedAppOrigin();
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.rpc("resend_facility_connection_invite", {
       p_invite_id: input.inviteId,
@@ -133,6 +138,7 @@ export async function resendFacilityConnectionAction(
     if (!issued) throw new AppError("INTERNAL", { internalMessage: "No invitation returned" });
     revalidatePath(facilityPath(input.organisationId, input.facilityId));
     return deliverConnectionInvite({
+      origin,
       inviteId: issued.invite_id,
       email: issued.email,
       token: issued.invite_token,

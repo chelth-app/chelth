@@ -1,6 +1,7 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { uniqueEmail, waitForEmailLink } from "../support/mailpit";
+import { recruitmentIntakeGate } from "../support/recruitment-intake-gate";
 import { generateTotp } from "../support/totp";
 
 export const PASSWORD = "E2e-Test-Passw0rd-1";
@@ -129,12 +130,142 @@ export async function openWorkspaceSection(page: Page, name: string): Promise<vo
     .click();
 }
 
+/**
+ * Opens a Recruitment section (P0-E9-4A.3-UX1). From `md` up every section is
+ * a visible tab; on phones the first two stay in the row and the rest are in
+ * the "More" sheet. Clicks the visible link either way.
+ */
+export async function openRecruitmentSection(page: Page, name: string): Promise<void> {
+  const nav = page.getByRole("navigation", { name: "Recruitment" });
+  const link = nav.getByRole("link", { name, exact: true });
+  if (await link.isVisible()) {
+    await link.click();
+    return;
+  }
+  await nav.getByRole("button", { name: /^More|current page/ }).click();
+  await page
+    .getByRole("dialog", { name: "More in Recruitment" })
+    .getByRole("link", { name: new RegExp(`^${name}`) })
+    .click();
+}
+
+/**
+ * Selects an applicant record section (P0-E9-4A.3-UX1). Desktop shows every
+ * tab; phones show Overview, Documents and the selected tab, with the rest
+ * behind "More sections". Leaves the chosen tab selected and visible.
+ */
+export async function openApplicantSection(page: Page, name: string | RegExp): Promise<void> {
+  const tab = page.getByRole("tab", { name });
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  await page.getByRole("button", { name: "More sections" }).click();
+  await page
+    .getByRole("dialog", { name: "Applicant sections" })
+    .getByRole("button", { name })
+    .click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
+/**
+ * Runs `body` at a given viewport size, then restores the page's original
+ * size (P0-E9-4A.3-UX1A). Lets one test check a layout at an exact width in
+ * both the desktop and the mobile project.
+ */
+export async function atViewport(
+  page: Page,
+  size: { width: number; height: number },
+  body: () => Promise<void>,
+): Promise<void> {
+  const original = page.viewportSize();
+  await page.setViewportSize(size);
+  try {
+    await body();
+  } finally {
+    if (original) await page.setViewportSize(original);
+  }
+}
+
+/**
+ * Every visible control in <main> can be scrolled clear of a fixed bottom
+ * navigation bar, and keyboard focus never lands entirely underneath it
+ * (WCAG 2.2 SC 2.4.11). Measured in the page: a control is reachable when,
+ * with the page scrolled as far as it goes, its bottom edge sits at or
+ * above the bar's top edge.
+ */
+export async function expectControlsClearOfBottomNav(page: Page, navLabel: string): Promise<void> {
+  const nav = page.getByRole("navigation", { name: navLabel });
+  await expect(nav).toBeVisible();
+  const blocked = await page.evaluate((label) => {
+    const bar = document.querySelector(`nav[aria-label="${label}"]`);
+    if (!bar) return ["navigation not found"];
+    const barHeight = bar.getBoundingClientRect().height;
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    const lowestVisibleTop = maxScroll + window.innerHeight - barHeight;
+    const controls = document.querySelectorAll<HTMLElement>(
+      "main a[href], main button, main input:not([type=hidden]), main select, main textarea",
+    );
+    const out: string[] = [];
+    for (const control of controls) {
+      const box = control.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      const bottom = box.bottom + window.scrollY;
+      if (bottom > lowestVisibleTop + 1) {
+        out.push(`${control.tagName} "${control.textContent?.trim().slice(0, 40) ?? ""}"`);
+      }
+    }
+    return out;
+  }, navLabel);
+  expect(blocked, "controls that can never scroll above the bottom navigation").toEqual([]);
+
+  // Keyboard: walk the tab order from the top; no focused control in <main>
+  // may sit entirely under the bar.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator("body").focus();
+  const hidden: string[] = [];
+  for (let step = 0; step < 80; step += 1) {
+    await page.keyboard.press("Tab");
+    const state = await page.evaluate((label) => {
+      const active = document.activeElement as HTMLElement | null;
+      const bar = document.querySelector(`nav[aria-label="${label}"]`);
+      if (!active || !bar || !active.closest("main")) return { inMain: false, hidden: false };
+      const box = active.getBoundingClientRect();
+      const top = bar.getBoundingClientRect().top;
+      return {
+        inMain: true,
+        hidden: box.top >= top,
+        name: `${active.tagName} "${(active.getAttribute("aria-label") ?? active.textContent ?? "").trim().slice(0, 40)}"`,
+      };
+    }, navLabel);
+    if (state.inMain && state.hidden) hidden.push(state.name ?? "");
+  }
+  expect(hidden, "focused controls hidden under the bottom navigation").toEqual([]);
+}
+
 /** The page itself never scrolls horizontally: wide tables scroll inside their region. */
 export async function expectNoPageOverflow(page: Page): Promise<void> {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow, `page-level horizontal overflow on ${page.url()}`).toBeLessThanOrEqual(0);
+}
+
+/**
+ * Call first inside a recruitment describe block (P0-E9-4A.3-C1). Runs the
+ * block when the intake principal is configured. Without it, a local run
+ * skips as before, but certification (CI, or RECRUITMENT_E2E_REQUIRED=1)
+ * FAILS: the hook is registered before any other hook in the block, so no
+ * setup runs and every test in the block is reported as failed or not run.
+ */
+export function requireRecruitmentIntake(): void {
+  const gate = recruitmentIntakeGate(process.env);
+  if (gate.mode === "skip") test.skip(true, gate.reason);
+  if (gate.mode === "fail") {
+    test.beforeAll(() => {
+      throw new Error(gate.reason);
+    });
+  }
 }
 
 /** Visual QA capture, only when QA_SCREENSHOTS_DIR is set (never in CI by default). */

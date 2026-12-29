@@ -1,5 +1,7 @@
 /**
- * Credential-document malware scan worker (P0-E9-2). Server-to-server only:
+ * Credential-document malware scan worker (P0-E9-2), plus applicant
+ * documents (P0-E9-4A.3): a second pass over the recruitment queue with the
+ * same scanner principal and provider. Server-to-server only:
  * called by the database scheduler (pg_cron → pg_net) or an operator, never by
  * browsers.
  *
@@ -76,16 +78,18 @@ export async function POST(request: Request) {
       email,
       password,
     });
-    const result = await runDocumentScans({
-      store,
+    const scanLogger = {
+      info: (message: string, context?: Record<string, unknown>) => logger.info(message, context),
+      warn: (message: string, context?: Record<string, unknown>) => logger.warn(message, context),
+    };
+    const result = await runDocumentScans({ store, scanner, logger: scanLogger });
+    const recruitment = await runDocumentScans({
+      store: store.recruitment(),
       scanner,
-      logger: {
-        info: (message, context) => logger.info(message, context),
-        warn: (message, context) => logger.warn(message, context),
-      },
+      logger: scanLogger,
     });
     return Response.json(
-      { status: "completed", engine: scanner.engine, ...result },
+      { status: "completed", engine: scanner.engine, ...result, recruitment },
       { headers: NO_STORE },
     );
   } catch (error) {

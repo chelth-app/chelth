@@ -138,6 +138,7 @@ describe("buildWorkspaceNavigation", () => {
       "Timesheets",
       "Messages",
       "Workforce",
+      "Recruitment",
       "Facilities",
       "Compliance",
       "Finance",

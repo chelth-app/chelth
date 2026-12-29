@@ -12,12 +12,9 @@ import { redirect } from "next/navigation";
 import { type ActionState, runAction } from "@/lib/actions/run-action";
 import { requireAuthIdentity } from "@/lib/auth/session";
 import {
-  contentMatchesMimeType,
   CREDENTIAL_DOCUMENT_BUCKET,
   type DocumentStatus,
   extensionMatchesMimeType,
-  isAllowedDocumentMimeType,
-  MAX_DOCUMENT_BYTES,
   SIGNED_URL_TTL_SECONDS,
 } from "@/lib/domain/credentials";
 import { AppError, type ActionResult } from "@/lib/errors";
@@ -25,6 +22,7 @@ import { redirectToExternalUrl } from "@/lib/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formDataToObject, parseInput } from "@/lib/validation";
 
+import { completeCredentialEvidence } from "./evidence-upload";
 import {
   completeUploadSchema,
   createCredentialSchema,
@@ -238,48 +236,14 @@ export async function completeUploadAction(input: {
     const { documentId } = parseInput(completeUploadSchema, input);
     await requireAuthIdentity();
     const supabase = await createSupabaseServerClient();
-
-    const { data: document, error } = await supabase
-      .from("credential_documents")
-      .select("storage_path, mime_type, declared_size_bytes, status")
-      .eq("id", documentId)
-      .maybeSingle();
-    if (error) throw error;
-    if (!document?.storage_path || !isAllowedDocumentMimeType(document.mime_type)) {
-      throw new AppError("NOT_FOUND");
-    }
-    const storagePath = document.storage_path;
-
-    // Server-side verification of what was actually stored — never trust the client.
-    const download = await supabase.storage.from(CREDENTIAL_DOCUMENT_BUCKET).download(storagePath);
-    if (download.error)
-      throw new AppError("VALIDATION_FAILED", { internalMessage: "Uploaded object missing" });
-    const bytes = new Uint8Array(await download.data.arrayBuffer());
-    const valid =
-      bytes.byteLength > 0 &&
-      bytes.byteLength <= MAX_DOCUMENT_BYTES &&
-      bytes.byteLength === document.declared_size_bytes &&
-      contentMatchesMimeType(bytes, document.mime_type);
-    const digest = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
-
-    const { data: status, error: completeError } = await supabase.rpc(
-      "complete_credential_document_upload",
-      {
-        p_document_id: documentId,
-        p_sha256: digest,
-        p_content_valid: valid,
-      },
-    );
-    if (completeError) throw completeError;
+    const { status, valid } = await completeCredentialEvidence(supabase, documentId);
     if (!valid) {
-      // Remove the rejected bytes (the Storage policy only allows this for rejected uploads).
-      await supabase.storage.from(CREDENTIAL_DOCUMENT_BUCKET).remove([storagePath]);
       throw new AppError("VALIDATION_FAILED", {
         internalMessage: "Uploaded content failed validation",
         fieldErrors: { file: ["The file content does not match a PDF, JPEG or PNG."] },
       });
     }
-    return status;
+    return status as DocumentStatus;
   });
 }
 

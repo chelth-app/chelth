@@ -169,8 +169,18 @@ describe("email spelling follows the workspace (P0-E9-3I)", () => {
 });
 
 describe("notification templates", () => {
+  // Applicant emails (P0-E9-4A.3) have no workspace link by design: applicants
+  // have no account. They are covered in "recruitment emails" below.
+  const APPLICANT_EVENTS = new Set([
+    "recruitment_application_received",
+    "recruitment_interview_scheduled",
+    "recruitment_interview_rescheduled",
+    "recruitment_interview_cancelled",
+    "recruitment_applicant_update",
+  ]);
+
   it("render every event with safe operational content and a canonical link", () => {
-    for (const event of NOTIFICATION_EVENTS) {
+    for (const event of NOTIFICATION_EVENTS.filter((name) => !APPLICANT_EVENTS.has(name))) {
       const rendered = renderNotification(
         template({ event, audience: "agency", workerName: "Walt" }),
         BASE,
@@ -180,6 +190,43 @@ describe("notification templates", () => {
       expect(rendered.html).toContain('lang="en"');
       expect(rendered.html).toContain('alt="CHELTH"');
     }
+  });
+
+  it("recruitment emails: applicants get no workspace link; recruiters get the record link", () => {
+    const APP = "33333333-3333-4333-8333-333333333333";
+    for (const event of APPLICANT_EVENTS) {
+      const rendered = renderNotification(
+        template({
+          event: event as NotificationTemplateData["event"],
+          audience: "applicant",
+          path: "/apply/alpha-care",
+          applicationReference: "APP-7K2Q9",
+          jobTitle: "Registered Nurse",
+          interviewMethod: "video",
+          meetingUrl: "https://meet.example.com/abc",
+          durationMinutes: 30,
+          updateKind: "not_progressing",
+        }),
+        BASE,
+      );
+      expect(rendered.subject.length).toBeGreaterThan(5);
+      expect(rendered.text).not.toContain(`${BASE}/app/`);
+      expect(rendered.text).toContain("You are receiving this because you applied to Alpha Care");
+    }
+    const recruiter = renderNotification(
+      template({
+        event: "recruitment_application_submitted",
+        audience: "agency",
+        path: `/app/organisations/${ORG}/recruitment/applications/${APP}`,
+        applicantName: "Riley Chen",
+        applicationReference: "APP-7K2Q9",
+      }),
+      BASE,
+    );
+    expect(recruiter.subject).toBe("New application: Riley Chen");
+    expect(recruiter.text).toContain(
+      `${BASE}/app/organisations/${ORG}/recruitment/applications/${APP}`,
+    );
   });
 
   it("shows local time, timezone and date without raw ids in visible text", () => {

@@ -32,6 +32,12 @@ export const NOTIFICATION_EVENTS = [
   "message_received",
   "shift_changed",
   "shift_reminder",
+  "recruitment_application_received",
+  "recruitment_application_submitted",
+  "recruitment_interview_scheduled",
+  "recruitment_interview_rescheduled",
+  "recruitment_interview_cancelled",
+  "recruitment_applicant_update",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
@@ -83,6 +89,13 @@ export const NOTIFICATION_CATEGORY: Record<NotificationEvent, "required" | "opti
   // split may make the reminder optional; changes and cancellations stay required.
   shift_changed: "required",
   shift_reminder: "required",
+  // P0-E9-4A.3: transactional recruitment emails.
+  recruitment_application_received: "required",
+  recruitment_application_submitted: "required",
+  recruitment_interview_scheduled: "required",
+  recruitment_interview_rescheduled: "required",
+  recruitment_interview_cancelled: "required",
+  recruitment_applicant_update: "required",
 };
 
 export const NOTIFICATION_EVENT_LABELS: Record<NotificationEvent, string> = {
@@ -112,6 +125,12 @@ export const NOTIFICATION_EVENT_LABELS: Record<NotificationEvent, string> = {
   message_received: "New message",
   shift_changed: "Shift updated",
   shift_reminder: "Shift reminder",
+  recruitment_application_received: "Application received (to applicant)",
+  recruitment_application_submitted: "New application",
+  recruitment_interview_scheduled: "Interview scheduled",
+  recruitment_interview_rescheduled: "Interview rescheduled",
+  recruitment_interview_cancelled: "Interview canceled",
+  recruitment_applicant_update: "Applicant update",
 };
 
 /**

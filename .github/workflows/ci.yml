@@ -76,6 +76,10 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
+      # Test isolation: this job's database is created empty on this runner and
+      # discarded with it. pgTAP runs first, on the freshly migrated database
+      # (its suites assume no leftover rows); integration tests run after it.
+      # Playwright uses its own runner and database (e2e job). Do not reorder.
       - name: Start local Supabase (applies every migration from an empty database)
         run: supabase start -x analytics,vector,studio,imgproxy,edge-runtime,functions,realtime,meta
       - name: Lint database schema
@@ -94,9 +98,15 @@ jobs:
   e2e:
     name: Playwright (production build against local Supabase)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The suite took ~22 min before recruitment; 45 leaves headroom. This is
+    # a ceiling only: individual test timeouts are unchanged.
+    timeout-minutes: 45
     env:
       NEXT_PUBLIC_APP_ENV: test
+      # Certification: recruitment E2E must run; a missing intake principal
+      # fails the recruitment specs instead of skipping them.
+      RECRUITMENT_E2E_REQUIRED: "1"
+      # QA_SCREENSHOTS_DIR is deliberately not set: no bulk screenshots in CI.
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -111,9 +121,18 @@ jobs:
         run: supabase start -x analytics,vector,studio,imgproxy,edge-runtime,functions,realtime,meta
       - name: Export local stack environment
         run: node scripts/local-supabase-env.mjs >> "$GITHUB_ENV"
+      # Ephemeral, runner-local intake principal for the public /apply flow.
+      # Refuses a non-local stack, masks the generated values before export,
+      # and fails the job if registration fails. No GitHub secret is used.
+      - name: Register local recruitment intake principal
+        run: node scripts/ci-recruitment-intake.mjs
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npm run test:e2e
+      - name: Playwright (2 workers, no retries)
+        run: npm run test:e2e -- --workers=2 --retries=0
+      - name: E2E certification (recruitment executed; nothing skipped or left unrun)
+        if: ${{ !cancelled() }}
+        run: node scripts/check-e2e-certification.mjs test-results/e2e-certification.json
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
