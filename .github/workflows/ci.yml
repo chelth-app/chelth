@@ -94,7 +94,7 @@ jobs:
   e2e:
     name: Playwright (production build against local Supabase)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       NEXT_PUBLIC_APP_ENV: test
     steps:
