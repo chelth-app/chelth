@@ -89,12 +89,22 @@ test.describe("recruitment publishing readiness", () => {
     await blocked.getByRole("button", { name: "Keep as draft" }).click();
     await expect(blocked).toBeHidden();
     await expect(page.getByLabel("Locations")).toHaveValue("Riverside, Eastgate");
-    await page.getByRole("button", { name: "Save opening" }).click();
-    await expect(page.getByLabel("Locations")).toHaveValue("Riverside, Eastgate", AFTER_ACTION);
+    // Wait for the save (a Server Action POST that redirects to this page),
+    // then reload: the entered details are persisted, the opening a draft.
+    await Promise.all([
+      page.waitForResponse(
+        (response) => response.request().method() === "POST" && response.url() === nurseUrl,
+        AFTER_ACTION,
+      ),
+      page.getByRole("button", { name: "Save opening" }).click(),
+    ]);
+    await page.reload();
+    await expect(page.getByLabel("Locations")).toHaveValue("Riverside, Eastgate");
     await expect(page.getByText("Draft", { exact: true }).first()).toBeVisible();
 
     // The setup link carries the way back to this opening.
     await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(blocked).toBeVisible();
     await expect(blocked).not.toContainText("not saved");
     await blocked.getByRole("link", { name: "Go to application page setup" }).click();
     await expect(page).toHaveURL(/\/recruitment\/sharing\?opening=/, AFTER_ACTION);
