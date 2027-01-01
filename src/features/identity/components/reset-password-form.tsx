@@ -8,10 +8,17 @@ import { FormField } from "@/components/ui/form-field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PASSWORD_MIN_LENGTH } from "@/lib/validation/common";
 
-import { updatePasswordAction } from "../actions";
+import { changePasswordAction, updatePasswordAction } from "../actions";
 
-export function ResetPasswordForm() {
-  const [state, formAction] = useActionState(updatePasswordAction, null);
+/**
+ * `reset`: the password-recovery link flow. `change` (P0-SEC2): Security
+ * settings for a signed-in person; returns to Security.
+ */
+export function ResetPasswordForm({ mode = "reset" }: { mode?: "reset" | "change" }) {
+  const [state, formAction] = useActionState(
+    mode === "change" ? changePasswordAction : updatePasswordAction,
+    null,
+  );
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
       <FormAlert state={state} />
@@ -36,7 +43,9 @@ export function ResetPasswordForm() {
           revealLabel="confirm password"
         />
       </FormField>
-      <SubmitButton>Update password</SubmitButton>
+      <SubmitButton className={mode === "change" ? "w-fit" : undefined}>
+        Update password
+      </SubmitButton>
     </form>
   );
 }

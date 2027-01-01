@@ -103,6 +103,30 @@ export async function updatePasswordAction(
   return result;
 }
 
+/**
+ * P0-SEC2: change the password from Security settings (signed in). Supabase
+ * Auth enforces the password policy and, with secure password change on, a
+ * recent sign-in; an account with an authenticator must be at AAL2.
+ */
+export async function changePasswordAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const result = await runAction("identity.changePassword", async () => {
+    const input = parseInput(resetPasswordSchema, formDataToObject(formData));
+    await requireAuthIdentity();
+    const supabase = await createSupabaseServerClient();
+    const { data: aal, error: aalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aalError) throw aalError;
+    if (aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") throw new AppError("MFA_REQUIRED");
+    const { error } = await supabase.auth.updateUser({ password: input.password });
+    if (error) throw error;
+    return null;
+  });
+  if (result.ok) redirect("/app/security?notice=password-updated");
+  return result;
+}
+
 export async function signOutAction(): Promise<void> {
   const supabase = await createSupabaseServerClient();
   // scope "local": ends this device's session only.
@@ -227,7 +251,15 @@ export async function verifyMfaChallengeAction(
     const supabase = await createSupabaseServerClient();
     const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
     if (listError) throw listError;
-    const factor = factors.totp.find((candidate) => candidate.status === "verified");
+    // P0-SEC2: with several authenticators (an interrupted replacement), use
+    // the one the person chose, otherwise the newest. Only the caller's own
+    // verified factors are eligible.
+    const verified = factors.totp
+      .filter((candidate) => candidate.status === "verified")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const factor = input.factorId
+      ? verified.find((candidate) => candidate.id === input.factorId)
+      : verified[0];
     if (!factor) throw new AppError("MFA_REQUIRED", { internalMessage: "No verified TOTP factor" });
     const { error } = await supabase.auth.mfa.challengeAndVerify({
       factorId: factor.id,
