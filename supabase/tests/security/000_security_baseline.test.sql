@@ -286,6 +286,7 @@ select is(
     'recheck_shift_readiness(uuid)',
     'record_credential_verification(uuid,uuid,verification_outcome,verification_rejection_reason,uuid)',
     'record_facility_connection_delivery(uuid,invite_delivery_status,text,text)',
+    'record_my_authenticator_change(text)',
     'record_organisation_invite_delivery(uuid,invite_delivery_status,text,text,text)',
     'recruitment_add_note(uuid,text)',
     'recruitment_anonymise_application(uuid)',

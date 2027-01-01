@@ -38,17 +38,35 @@ export const resetPasswordSchema = z
     message: "Passwords do not match.",
   });
 
+const totpCode = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app.");
+
 export const totpCodeSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app."),
+  code: totpCode,
   next: nextPathSchema,
+  /** P0-SEC2: which verified authenticator to use when the account has more than one. */
+  factorId: z
+    .union([z.literal(""), z.uuid()])
+    .optional()
+    .transform((value) => (value ? value : undefined)),
 });
 
-export const totpEnrollmentVerifySchema = totpCodeSchema.extend({
+export const totpEnrollmentVerifySchema = z.object({
+  code: totpCode,
+  next: nextPathSchema,
   factorId: z.uuid(),
 });
+
+/** P0-SEC2: confirm the NEW authenticator during replacement. */
+export const authenticatorReplacementSchema = z.object({
+  factorId: z.uuid(),
+  code: totpCode,
+});
+
+/** P0-SEC2: remove one of several verified authenticators. */
+export const authenticatorRemovalSchema = z.object({ factorId: z.uuid() });
 
 export const displayNameSchema = signUpSchema.pick({ displayName: true });
 

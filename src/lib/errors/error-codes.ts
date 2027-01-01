@@ -63,6 +63,16 @@ export const ERROR_CODES = {
     status: 400,
     message: "That code is not valid. Check your authenticator app and try again.",
   },
+  MFA_RECENT_VERIFICATION_REQUIRED: {
+    kind: "authentication",
+    status: 403,
+    message: "For your security, confirm a code from your current authenticator app first.",
+  },
+  MFA_LAST_AUTHENTICATOR: {
+    kind: "conflict",
+    status: 409,
+    message: "You cannot remove your only authenticator app. Replace it instead.",
+  },
   AUTH_LINK_INVALID: {
     kind: "authentication",
     status: 400,

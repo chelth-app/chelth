@@ -9990,6 +9990,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      record_my_authenticator_change: {
+        Args: { p_event: string }
+        Returns: Json
+      }
       record_organisation_invite_delivery: {
         Args: {
           p_error_code?: string

@@ -6,6 +6,8 @@ import { requireAuthIdentity } from "@/lib/auth/session";
 import type { TimezoneMode } from "@/lib/domain/display-timezone";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+import { hasRecentTotpVerification } from "./mfa-recency";
+
 export type MyProfile = {
   id: string;
   displayName: string | null;
@@ -44,9 +46,19 @@ export async function listMfaFactors(): Promise<MfaFactorSummary[]> {
   if (error) throw error;
   return data.totp
     .filter((factor) => factor.status === "verified")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((factor) => ({
       id: factor.id,
       friendlyName: factor.friendly_name ?? null,
       createdAt: factor.created_at,
     }));
+}
+
+/** P0-SEC2: whether this session verified an authenticator within RECENT_MFA_SECONDS. */
+export async function hasRecentMfaVerification(): Promise<boolean> {
+  await requireAuthIdentity();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || data.currentLevel !== "aal2") return false;
+  return hasRecentTotpVerification(data.currentAuthenticationMethods ?? []);
 }
