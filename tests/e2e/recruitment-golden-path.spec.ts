@@ -202,8 +202,13 @@ test.describe.serial("recruitment golden path (P0-E9-4A.3-R1)", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Certified Nursing Assistant Days" }),
     ).toBeVisible(AFTER_ACTION);
-    await page.getByRole("button", { name: "Publish" }).click();
-    await expect(page.getByText("Published", { exact: true }).first()).toBeVisible(AFTER_ACTION);
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    // P0-REC-UX2: publishing is confirmed explicitly, showing the link.
+    await page
+      .getByRole("dialog", { name: "Publish this opening?" })
+      .getByRole("button", { name: "Publish opening" })
+      .click();
+    await expect(page.getByText("Accepting applications").first()).toBeVisible(AFTER_ACTION);
     const jobSlug = "certified-nursing-assistant-days";
 
     // ---- Public page and application -------------------------------------------

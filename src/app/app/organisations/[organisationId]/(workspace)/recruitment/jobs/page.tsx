@@ -5,14 +5,16 @@ import { REF_CARD_FROSTED, RefChip } from "@/components/reference/locked-referen
 import { DataTableRegion } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { listDisciplines } from "@/features/credentials";
-import { listJobs } from "@/features/recruitment";
+import { getRecruitmentPage, listJobs } from "@/features/recruitment";
 import { CAPABILITIES } from "@/lib/authz";
 import {
   EMPLOYMENT_TYPE_LABELS,
   JOB_STATUS_LABELS,
-  JOB_STATUS_TONES,
   JOB_STATUSES,
   type JobStatus,
+  OPENING_AVAILABILITY_LABELS,
+  OPENING_AVAILABILITY_TONES,
+  openingAvailability,
 } from "@/lib/domain/recruitment";
 import { cn } from "@/lib/utils/cn";
 
@@ -32,10 +34,15 @@ export default async function JobsPage({
   const { organisationId, organisation, can } = context;
   const raw = await searchParams;
   const status = JOB_STATUSES.find((value) => value === raw.status) as JobStatus | undefined;
-  const [jobs, disciplines] = await Promise.all([
+  const [jobs, disciplines, recruitmentPage] = await Promise.all([
     listJobs(organisationId, status ? { status } : {}),
     listDisciplines(),
+    getRecruitmentPage(organisationId),
   ]);
+  // P0-REC-UX2: the chip says what applicants experience, not just the status.
+  const pagePublished = recruitmentPage?.is_published ?? false;
+  const availabilityOf = (job: (typeof jobs)[number]) => openingAvailability(job, pagePublished);
+  const pausedCount = jobs.filter((job) => availabilityOf(job) === "paused").length;
   const roleName = new Map(disciplines.map((discipline) => [discipline.key, discipline.name]));
   const base = recruitmentHref(organisationId, "/jobs");
   const canManage = can(CAPABILITIES.RECRUITMENT_JOBS_MANAGE) === "granted";
@@ -83,6 +90,21 @@ export default async function JobsPage({
           </Link>
         ))}
       </nav>
+      {pausedCount > 0 ? (
+        <p
+          role="status"
+          className="rounded-md bg-warning-soft p-3 text-sm text-warning-soft-foreground"
+        >
+          {pausedCount} published {pausedCount === 1 ? "opening is" : "openings are"} not accepting
+          applications because your application page is not published.{" "}
+          <Link
+            href={recruitmentHref(organisationId, "/sharing")}
+            className="font-medium underline underline-offset-4"
+          >
+            Go to Page and sharing
+          </Link>
+        </p>
+      ) : null}
       {jobs.length === 0 ? (
         <EmptyState
           headingLevel={2}
@@ -117,10 +139,10 @@ export default async function JobsPage({
                       {job.title}
                     </Link>
                     <RefChip
-                      tone={JOB_STATUS_TONES[job.status]}
+                      tone={OPENING_AVAILABILITY_TONES[availabilityOf(job)]}
                       className="font-normal @min-[600px]/jobs:hidden"
                     >
-                      {JOB_STATUS_LABELS[job.status]}
+                      {OPENING_AVAILABILITY_LABELS[availabilityOf(job)]}
                     </RefChip>
                   </div>
                   <p className="text-[13.5px] leading-5 text-slate-700 @min-[600px]/jobs:flex @min-[600px]/jobs:flex-col">
@@ -147,10 +169,10 @@ export default async function JobsPage({
                     </Link>
                   </p>
                   <RefChip
-                    tone={JOB_STATUS_TONES[job.status]}
+                    tone={OPENING_AVAILABILITY_TONES[availabilityOf(job)]}
                     className="justify-self-end font-normal @max-[599px]/jobs:hidden"
                   >
-                    {JOB_STATUS_LABELS[job.status]}
+                    {OPENING_AVAILABILITY_LABELS[availabilityOf(job)]}
                   </RefChip>
                 </li>
               );
@@ -205,8 +227,11 @@ export default async function JobsPage({
                         </Link>
                       </td>
                       <td>
-                        <RefChip tone={JOB_STATUS_TONES[job.status]} className="font-normal">
-                          {JOB_STATUS_LABELS[job.status]}
+                        <RefChip
+                          tone={OPENING_AVAILABILITY_TONES[availabilityOf(job)]}
+                          className="font-normal"
+                        >
+                          {OPENING_AVAILABILITY_LABELS[availabilityOf(job)]}
                         </RefChip>
                       </td>
                     </tr>

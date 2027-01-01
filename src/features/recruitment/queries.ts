@@ -122,6 +122,22 @@ export async function listJobs(
   return data.map((job, index) => ({ ...job, applicationCount: counts[index] ?? 0 }));
 }
 
+/** Lifecycle facts of every non-archived opening, for readiness and availability (P0-REC-UX2). */
+export async function listOpeningStates(
+  organisationId: string,
+): Promise<Pick<JobOpening, "id" | "slug" | "status" | "closes_on" | "published_at">[]> {
+  await requireAuthIdentity();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("recruitment_job_openings")
+    .select("id, slug, status, closes_on, published_at")
+    .eq("organisation_id", organisationId)
+    .neq("status", "archived")
+    .limit(500);
+  if (error) throw error;
+  return data;
+}
+
 export async function getJob(organisationId: string, jobId: string): Promise<JobOpening | null> {
   await requireAuthIdentity();
   const supabase = await createSupabaseServerClient();

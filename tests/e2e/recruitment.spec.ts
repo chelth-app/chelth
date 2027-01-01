@@ -81,8 +81,13 @@ test.describe("recruitment", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Registered Nurse Nights" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Publish" }).click();
-    await expect(page.getByText("Published", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    // P0-REC-UX2: publishing is confirmed explicitly, showing the link.
+    await page
+      .getByRole("dialog", { name: "Publish this opening?" })
+      .getByRole("button", { name: "Publish opening" })
+      .click();
+    await expect(page.getByText("Accepting applications").first()).toBeVisible();
     await expectAccessible(page);
 
     // The Openings list follows the width it actually has, not the viewport
