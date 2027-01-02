@@ -596,6 +596,12 @@ export const ERROR_CODES = {
     message:
       "Your application form is not ready. Save the application form before publishing openings.",
   },
+  RECRUITMENT_OPENINGS_CHANGED: {
+    kind: "conflict",
+    status: 409,
+    message:
+      "The openings accepting applications changed since you confirmed. Nothing was changed. Review the updated number and confirm again.",
+  },
   RECRUITMENT_EXISTING_WORKER: {
     kind: "conflict",
     status: 409,

@@ -213,6 +213,7 @@ describe("recruitment errors and configuration", () => {
       ["CHK06", "RECRUITMENT_LEGAL_HOLD"],
       ["CHK07", "RECRUITMENT_PAGE_NOT_PUBLISHED"],
       ["CHK08", "RECRUITMENT_FORM_NOT_READY"],
+      ["CHK09", "RECRUITMENT_OPENINGS_CHANGED"],
       ["CHK10", "RECRUITMENT_EXISTING_WORKER"],
     ];
     for (const [code, expected] of cases) {

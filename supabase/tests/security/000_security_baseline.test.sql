@@ -292,6 +292,7 @@ select is(
     'recruitment_anonymise_application(uuid)',
     'recruitment_assign_recruiter(uuid,uuid)',
     'recruitment_authorize_document_access(uuid)',
+    'recruitment_confirm_page_publication(uuid,boolean,integer)',
     'recruitment_document_scan_health()',
     'recruitment_ensure_setup(uuid)',
     'recruitment_find_existing_worker(uuid)',

@@ -116,26 +116,41 @@ export async function setPublishedAction(
     const supabase = await rpcClient();
     if (!input.published) {
       // Unpublishing pauses every accepting opening: the administrator must
-      // have seen (and confirmed) the current number. A mismatch means the
-      // openings changed since the dialog opened, so ask again.
+      // have seen (and confirmed) the current number. This pre-count only
+      // saves a round trip; the database checks the confirmed number again
+      // under the page row lock (CHK09), which is authoritative.
       const affected = await countAcceptingOpenings(supabase, input.organisationId);
-      if (affected > 0 && input.confirmAffected !== affected) {
-        throw new AppError("VALIDATION_FAILED", {
-          fieldErrors: {
-            confirmAffected: [
-              `Unpublishing pauses ${affected} ${affected === 1 ? "opening" : "openings"} that ${affected === 1 ? "is" : "are"} accepting applications. Confirm to continue.`,
-            ],
-          },
-        });
-      }
+      if ((input.confirmAffected ?? 0) !== affected) throw staleConfirmation(affected);
     }
-    const { error } = await supabase.rpc("recruitment_set_page_published", {
+    const { error } = await supabase.rpc("recruitment_confirm_page_publication", {
       p_organisation_id: input.organisationId,
       p_published: input.published,
+      // Read only when unpublishing, where the database checks it.
+      p_expected_affected: input.confirmAffected ?? 0,
     });
-    if (error) throw error;
+    if (error) {
+      // The openings changed between the pre-count and the database update:
+      // nothing was changed; show the new number and ask again.
+      if (error.code === "CHK09") {
+        throw staleConfirmation(await countAcceptingOpenings(supabase, input.organisationId));
+      }
+      throw error;
+    }
     revalidatePath(recruitmentPath(input.organisationId), "layout");
     return null;
+  });
+}
+
+/** The confirmed number of openings to pause no longer matches: ask again. */
+function staleConfirmation(affected: number): AppError {
+  return new AppError("VALIDATION_FAILED", {
+    fieldErrors: {
+      confirmAffected: [
+        affected === 0
+          ? "The openings changed since you opened this dialog. No openings are accepting applications now. Confirm to continue."
+          : `Unpublishing pauses ${affected} ${affected === 1 ? "opening" : "openings"} that ${affected === 1 ? "is" : "are"} accepting applications. Confirm to continue.`,
+      ],
+    },
   });
 }
 
