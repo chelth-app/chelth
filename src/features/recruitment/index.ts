@@ -14,6 +14,11 @@ export {
 export { BrandingLogoForm } from "./components/workspace/branding-form";
 export { FormBuilder } from "./components/workspace/form-builder";
 export {
+  OpeningEditorProvider,
+  PublishOpeningControl,
+  UnpublishPageControl,
+} from "./components/workspace/publishing";
+export {
   AnonymiseForm,
   AssignForm,
   HireForm,

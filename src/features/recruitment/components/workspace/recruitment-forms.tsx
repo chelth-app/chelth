@@ -45,6 +45,7 @@ import {
   transitionApplicationAction,
   updateInterviewAction,
 } from "../../actions";
+import { useOpeningEditor } from "./publishing";
 
 type Ids = { organisationId: string; applicationId: string };
 
@@ -386,8 +387,20 @@ export function JobForm({
   const [slug, setSlug] = useState(job?.slug ?? "");
   const [slugTouched, setSlugTouched] = useState(Boolean(job));
   const slugLocked = job?.status === "published";
+  // Unsaved edits block publishing from the Status panel (P0-REC-UX2).
+  const editor = useOpeningEditor();
+  const setDirty = editor?.setDirty;
+  useEffect(() => {
+    if (state && !state.ok) setDirty?.(true);
+  }, [state, setDirty]);
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-2" noValidate>
+    <form
+      action={action}
+      className="grid gap-4 md:grid-cols-2"
+      noValidate
+      onChange={() => setDirty?.(true)}
+      onSubmit={() => setDirty?.(false)}
+    >
       <Hidden values={{ organisationId, ...(job ? { jobId: job.id } : {}) }} />
       <FormField id="job-title" label="Title" required errors={fieldErrorsFor(state, "title")}>
         <Input

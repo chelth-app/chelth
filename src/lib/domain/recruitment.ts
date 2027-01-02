@@ -151,6 +151,117 @@ export const JOB_TRANSITION_LABELS: Record<JobStatus, string> = {
   archived: "Archive",
 };
 
+// -----------------------------------------------------------------------------
+// Publishing readiness (P0-REC-UX2)
+// -----------------------------------------------------------------------------
+/**
+ * Whether the closing date still allows applications. Mirrors
+ * internal.recruitment_job_accepting: the closing day is honoured to its end
+ * anywhere (UTC−12), i.e. until 12:00 UTC on the following day.
+ */
+export function closingDateAllows(closesOn: string | null, now: Date = new Date()): boolean {
+  if (!closesOn) return true;
+  const [year, month, day] = closesOn.split("-").map(Number);
+  if (!year || !month || !day) return false;
+  return now.getTime() < Date.UTC(year, month - 1, day + 1, 12);
+}
+
+/**
+ * What an applicant following the opening's link actually experiences,
+ * derived from the lifecycle status and the page — never stored.
+ */
+export const OPENING_AVAILABILITIES = [
+  "draft",
+  "accepting",
+  "paused",
+  "closed",
+  "archived",
+] as const;
+export type OpeningAvailability = (typeof OPENING_AVAILABILITIES)[number];
+
+export const OPENING_AVAILABILITY_LABELS: Record<OpeningAvailability, string> = {
+  draft: "Draft",
+  accepting: "Accepting applications",
+  paused: "Applications paused",
+  closed: "Closed",
+  archived: "Archived",
+};
+
+export const OPENING_AVAILABILITY_TONES: Record<OpeningAvailability, StatusTone> = {
+  draft: "neutral",
+  accepting: "success",
+  paused: "warning",
+  closed: "neutral",
+  archived: "neutral",
+};
+
+export function openingAvailability(
+  job: { status: JobStatus; closes_on: string | null },
+  pagePublished: boolean,
+  now: Date = new Date(),
+): OpeningAvailability {
+  if (job.status === "draft") return "draft";
+  if (job.status === "archived") return "archived";
+  if (job.status === "closed" || !closingDateAllows(job.closes_on, now)) return "closed";
+  return pagePublished ? "accepting" : "paused";
+}
+
+/** Why an opening cannot be published yet (the server enforces the same). */
+export type PublishBlocker =
+  "page_not_configured" | "page_not_published" | "form_not_ready" | "closing_date_passed";
+
+export function openingPublishBlockers(input: {
+  page: { is_published: boolean; privacy_notice: string | null } | null;
+  formReady: boolean;
+  closesOn: string | null;
+  today: string;
+}): PublishBlocker[] {
+  const blockers: PublishBlocker[] = [];
+  if (!input.page || (!input.page.is_published && !input.page.privacy_notice)) {
+    blockers.push("page_not_configured");
+  }
+  if (!input.page?.is_published) blockers.push("page_not_published");
+  if (!input.formReady) blockers.push("form_not_ready");
+  if (input.closesOn && input.closesOn < input.today) blockers.push("closing_date_passed");
+  return blockers;
+}
+
+export type ReadinessStep = "form" | "page_configured" | "page_published" | "opening_accepting";
+
+export const READINESS_STEP_LABELS: Record<ReadinessStep, string> = {
+  form: "Application form configured and ready",
+  page_configured: "Application page configured",
+  page_published: "Application page published",
+  opening_accepting: "First opening published and accepting applications",
+};
+
+/**
+ * First-time setup checklist, from persisted state only. `completedOnce`
+ * (the page and an opening have each been published at some point) keeps the
+ * checklist hidden afterwards; later problems surface as warnings instead.
+ */
+export function recruitmentReadiness(input: {
+  formReady: boolean;
+  page: { is_published: boolean; privacy_notice: string | null; published_at: string | null };
+  jobs: { status: JobStatus; closes_on: string | null; published_at: string | null }[];
+  now?: Date;
+}): { steps: { key: ReadinessStep; done: boolean }[]; complete: boolean; completedOnce: boolean } {
+  const accepting = input.jobs.some(
+    (job) => openingAvailability(job, input.page.is_published, input.now) === "accepting",
+  );
+  const steps: { key: ReadinessStep; done: boolean }[] = [
+    { key: "form", done: input.formReady },
+    { key: "page_configured", done: Boolean(input.page.privacy_notice) },
+    { key: "page_published", done: input.page.is_published },
+    { key: "opening_accepting", done: accepting },
+  ];
+  const complete = steps.every((step) => step.done);
+  const completedOnce =
+    complete ||
+    (input.page.published_at !== null && input.jobs.some((job) => job.published_at !== null));
+  return { steps, complete, completedOnce };
+}
+
 export const EMPLOYMENT_TYPES = ["full_time", "part_time", "per_diem", "contract"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 

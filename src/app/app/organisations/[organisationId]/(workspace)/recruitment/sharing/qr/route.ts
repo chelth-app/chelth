@@ -1,7 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getRecruitmentPage } from "@/features/recruitment";
+import { getRecruitmentPage, listOpeningStates } from "@/features/recruitment";
 import { getAuthIdentity } from "@/lib/auth/session";
+import { openingAvailability } from "@/lib/domain/recruitment";
 import { qrSvg } from "@/lib/qr/qr-code";
 
 import { publicApplyUrl } from "../../_components/public-link";
@@ -26,6 +27,17 @@ export async function GET(
   const job = request.nextUrl.searchParams.get("job") ?? undefined;
   if (!page || (job !== undefined && (!SLUG.test(job) || job.length > 63))) {
     return new NextResponse("Not found", { status: 404 });
+  }
+  // P0-REC-UX2: no QR code for a link that leads nowhere (unpublished page,
+  // or an opening that is not accepting applications).
+  if (!page.is_published) return new NextResponse("Not found", { status: 404 });
+  if (job !== undefined) {
+    const opening = (await listOpeningStates(organisationId).catch(() => [])).find(
+      (row) => row.slug === job,
+    );
+    if (!opening || openingAvailability(opening, true) !== "accepting") {
+      return new NextResponse("Not found", { status: 404 });
+    }
   }
   const url = publicApplyUrl(page.public_slug, job);
   if (!url) return new NextResponse("Not found", { status: 404 });

@@ -12,14 +12,17 @@ import {
   BrandingLogoForm,
   getRecruitmentLogo,
   getRecruitmentPage,
+  listOpeningStates,
   PageSettingsForm,
   setPublishedAction,
+  UnpublishPageControl,
 } from "@/features/recruitment";
 import { CAPABILITIES } from "@/lib/authz";
-import { accentColorIsAccessible } from "@/lib/domain/recruitment";
+import { accentColorIsAccessible, openingAvailability } from "@/lib/domain/recruitment";
 import { NONCE_HEADER } from "@/lib/security/nonce";
 
 import { PublicLink } from "../_components/public-link";
+import { loadReturnOpening, ReturnToOpening } from "../_components/return-to-opening";
 import {
   loadRecruitmentPage,
   RecruitmentFrame,
@@ -35,10 +38,19 @@ export const metadata: Metadata = { title: "Page and sharing" };
  */
 export default async function SharingPage({
   params,
+  searchParams,
 }: PageProps<"/app/organisations/[organisationId]/recruitment/sharing">) {
   const context = await loadRecruitmentPage((await params).organisationId);
   const { organisationId, can } = context;
-  const page = await getRecruitmentPage(organisationId);
+  const [page, openings, returnOpening] = await Promise.all([
+    getRecruitmentPage(organisationId),
+    listOpeningStates(organisationId),
+    loadReturnOpening(organisationId, (await searchParams).opening),
+  ]);
+  // Openings that accept applications now and would pause on unpublishing.
+  const acceptingCount = openings.filter(
+    (opening) => openingAvailability(opening, true) === "accepting",
+  ).length;
   const publishState = can(CAPABILITIES.RECRUITMENT_PUBLISH);
   const retentionHeld = can(CAPABILITIES.RECRUITMENT_RETENTION_MANAGE) !== "not_held";
   const here = recruitmentHref(organisationId, "/sharing");
@@ -79,6 +91,17 @@ export default async function SharingPage({
         />
       ) : (
         <div className="flex flex-col gap-5">
+          {returnOpening ? (
+            <ReturnToOpening
+              organisationId={organisationId}
+              opening={returnOpening}
+              message={
+                page.is_published
+                  ? `Your application page is published. You can now publish “${returnOpening.title}”.`
+                  : `You came here to publish “${returnOpening.title}”. Publish this page first, then return to the opening.`
+              }
+            />
+          ) : null}
           <RefPanel title="Link and QR code" titleId="page-link">
             <div className="flex flex-col gap-4 px-[5px] pt-2 pb-2">
               <p className="text-[14px] text-slate-700">
@@ -88,19 +111,33 @@ export default async function SharingPage({
               </p>
               <PublicLink
                 slug={page.public_slug}
-                published={page.is_published}
+                available={page.is_published}
+                unavailable={
+                  <p>
+                    {page.privacy_notice
+                      ? "Your page is not published. Publish it below when you are ready."
+                      : "Add an applicant privacy notice in Page details, save, then publish the page."}
+                  </p>
+                }
                 label="your recruitment page"
                 downloadHref={recruitmentHref(organisationId, "/sharing/qr")}
               />
               <div className="flex flex-col gap-2 border-t border-[rgba(18,107,103,0.10)] pt-4">
                 {publishState === "granted" ? (
-                  <InlineActionForm
-                    action={setPublishedAction}
-                    fields={{ organisationId, published: page.is_published ? "false" : "true" }}
-                    label={page.is_published ? "Unpublish page" : "Publish page"}
-                    variant={page.is_published ? "outline" : "primary"}
-                    buttonClassName="self-start"
-                  />
+                  page.is_published ? (
+                    <UnpublishPageControl
+                      organisationId={organisationId}
+                      affected={acceptingCount}
+                    />
+                  ) : (
+                    <InlineActionForm
+                      action={setPublishedAction}
+                      fields={{ organisationId, published: "true" }}
+                      label="Publish page"
+                      variant="primary"
+                      buttonClassName="self-start"
+                    />
+                  )
                 ) : null}
                 <RecordNote>
                   Privacy notice version {page.privacy_notice_version}. Publishing needs a privacy

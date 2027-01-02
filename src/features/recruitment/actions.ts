@@ -15,6 +15,7 @@ import { requireAuthIdentity } from "@/lib/auth/session";
 import { ROLES } from "@/lib/authz";
 import { zonedLocalToInstant } from "@/lib/domain/attendance";
 import {
+  closingDateAllows,
   formDefinitionSchema,
   isReopen,
   RECRUITMENT_DOCUMENT_BUCKET,
@@ -113,14 +114,58 @@ export async function setPublishedAction(
   return runAction("recruitment.setPublished", async () => {
     const input = parseInput(setPublishedSchema, formDataToObject(formData));
     const supabase = await rpcClient();
-    const { error } = await supabase.rpc("recruitment_set_page_published", {
+    if (!input.published) {
+      // Unpublishing pauses every accepting opening: the administrator must
+      // have seen (and confirmed) the current number. This pre-count only
+      // saves a round trip; the database checks the confirmed number again
+      // under the page row lock (CHK09), which is authoritative.
+      const affected = await countAcceptingOpenings(supabase, input.organisationId);
+      if ((input.confirmAffected ?? 0) !== affected) throw staleConfirmation(affected);
+    }
+    const { error } = await supabase.rpc("recruitment_confirm_page_publication", {
       p_organisation_id: input.organisationId,
       p_published: input.published,
+      // Read only when unpublishing, where the database checks it.
+      p_expected_affected: input.confirmAffected ?? 0,
     });
-    if (error) throw error;
+    if (error) {
+      // The openings changed between the pre-count and the database update:
+      // nothing was changed; show the new number and ask again.
+      if (error.code === "CHK09") {
+        throw staleConfirmation(await countAcceptingOpenings(supabase, input.organisationId));
+      }
+      throw error;
+    }
     revalidatePath(recruitmentPath(input.organisationId), "layout");
     return null;
   });
+}
+
+/** The confirmed number of openings to pause no longer matches: ask again. */
+function staleConfirmation(affected: number): AppError {
+  return new AppError("VALIDATION_FAILED", {
+    fieldErrors: {
+      confirmAffected: [
+        affected === 0
+          ? "The openings changed since you opened this dialog. No openings are accepting applications now. Confirm to continue."
+          : `Unpublishing pauses ${affected} ${affected === 1 ? "opening" : "openings"} that ${affected === 1 ? "is" : "are"} accepting applications. Confirm to continue.`,
+      ],
+    },
+  });
+}
+
+/** Published openings still inside their closing date (RLS: the caller's agency only). */
+async function countAcceptingOpenings(
+  supabase: Awaited<ReturnType<typeof rpcClient>>,
+  organisationId: string,
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("recruitment_job_openings")
+    .select("closes_on")
+    .eq("organisation_id", organisationId)
+    .eq("status", "published");
+  if (error) throw error;
+  return data.filter((job) => closingDateAllows(job.closes_on)).length;
 }
 
 export async function removeLogoAction(
@@ -228,6 +273,11 @@ export async function setJobStatusAction(
 ): Promise<ActionState> {
   return runAction("recruitment.setJobStatus", async () => {
     const input = parseInput(setJobStatusSchema, formDataToObject(formData));
+    if (input.status === "published" && input.confirmPublish !== "true") {
+      throw new AppError("VALIDATION_FAILED", {
+        fieldErrors: { confirmPublish: ["Confirm that you want to publish this opening."] },
+      });
+    }
     const supabase = await rpcClient();
     const { error } = await supabase.rpc("recruitment_set_job_status", {
       p_job_id: input.jobId,

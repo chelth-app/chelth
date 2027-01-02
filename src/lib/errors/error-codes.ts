@@ -584,6 +584,24 @@ export const ERROR_CODES = {
     status: 409,
     message: "This application is under a legal hold and cannot be deleted.",
   },
+  RECRUITMENT_PAGE_NOT_PUBLISHED: {
+    kind: "conflict",
+    status: 409,
+    message:
+      "Publish your application page before publishing openings. Until then, applicants cannot open this opening's link.",
+  },
+  RECRUITMENT_FORM_NOT_READY: {
+    kind: "conflict",
+    status: 409,
+    message:
+      "Your application form is not ready. Save the application form before publishing openings.",
+  },
+  RECRUITMENT_OPENINGS_CHANGED: {
+    kind: "conflict",
+    status: 409,
+    message:
+      "The openings accepting applications changed since you confirmed. Nothing was changed. Review the updated number and confirm again.",
+  },
   RECRUITMENT_EXISTING_WORKER: {
     kind: "conflict",
     status: 409,

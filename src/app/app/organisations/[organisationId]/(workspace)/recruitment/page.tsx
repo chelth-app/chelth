@@ -17,12 +17,22 @@ import { DataTableRegion } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { listDisciplines } from "@/features/credentials";
 import { StepUpNotice } from "@/features/organisations";
-import { getOverview, getRecruitmentPage, SetupRecruitmentForm } from "@/features/recruitment";
+import {
+  getLatestForm,
+  getOverview,
+  getRecruitmentPage,
+  listOpeningStates,
+  SetupRecruitmentForm,
+} from "@/features/recruitment";
 import { CAPABILITIES } from "@/lib/authz";
 import {
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUS_TONES,
   APPLICATION_STATUSES,
+  openingAvailability,
+  READINESS_STEP_LABELS,
+  type ReadinessStep,
+  recruitmentReadiness,
   TERMINAL_STATUSES,
 } from "@/lib/domain/recruitment";
 import { todayIsoDate } from "@/lib/domain/shifts";
@@ -36,6 +46,13 @@ import {
 } from "./_components/recruitment-frame";
 
 export const metadata: Metadata = { title: "Recruitment" };
+
+const READINESS_ACTIONS: Record<ReadinessStep, string> = {
+  form: "Review application form",
+  page_configured: "Add page details and privacy notice",
+  page_published: "Publish application page",
+  opening_accepting: "Publish an opening",
+};
 
 const RANGES = [7, 30, 90] as const;
 
@@ -88,10 +105,21 @@ export default async function RecruitmentOverviewPage({
     );
   }
 
-  const [overview, disciplines] = await Promise.all([
+  const [overview, disciplines, form, openings] = await Promise.all([
     getOverview(organisationId, from, to),
     listDisciplines(),
+    getLatestForm(organisationId),
+    listOpeningStates(organisationId),
   ]);
+  // P0-REC-UX2: first-time checklist and availability, from persisted state.
+  const readiness = recruitmentReadiness({ formReady: form !== null, page, jobs: openings });
+  const showChecklist = !readiness.completedOnce;
+  const pausedCount = openings.filter(
+    (opening) => openingAvailability(opening, page.is_published) === "paused",
+  ).length;
+  const acceptingCount = openings.filter(
+    (opening) => openingAvailability(opening, page.is_published) === "accepting",
+  ).length;
   const roleName = new Map(disciplines.map((discipline) => [discipline.key, discipline.name]));
   const pipelineStatuses = APPLICATION_STATUSES.filter(
     (status) => !TERMINAL_STATUSES.includes(status),
@@ -114,14 +142,24 @@ export default async function RecruitmentOverviewPage({
       new Date(`${iso}T00:00:00Z`),
     );
   const publicUrl = publicApplyUrl(page.public_slug);
+  const readinessHref = (step: ReadinessStep): Route =>
+    step === "form"
+      ? recruitmentHref(organisationId, "/form")
+      : step === "opening_accepting"
+        ? recruitmentHref(organisationId, openings.length === 0 ? "/jobs/new" : "/jobs")
+        : sharing;
   const toReview = overview.pipeline.new ?? 0;
   // Needs attention: only facts the overview already has (no new analytics).
   const attention: { key: string; text: string; href: Route; action: string }[] = [
-    ...(!page.is_published
+    // Before first-time setup is complete the checklist says this instead.
+    ...(!page.is_published && !showChecklist
       ? [
           {
             key: "unpublished",
-            text: "Your recruitment page is not published, so applicants cannot apply yet.",
+            text:
+              pausedCount > 0
+                ? `Your recruitment page is not published, so applicants cannot apply. ${pausedCount} published ${pausedCount === 1 ? "opening is" : "openings are"} paused.`
+                : "Your recruitment page is not published, so applicants cannot apply yet.",
             href: sharing,
             action: "Go to Page and sharing",
           },
@@ -137,11 +175,11 @@ export default async function RecruitmentOverviewPage({
           },
         ]
       : []),
-    ...(page.is_published && overview.openJobs === 0
+    ...(page.is_published && acceptingCount === 0 && !showChecklist
       ? [
           {
             key: "openings",
-            text: "No openings are published. Applicants can still send a general application.",
+            text: "No openings are accepting applications. Applicants can still send a general application.",
             href: recruitmentHref(organisationId, "/jobs"),
             action: "Go to Openings",
           },
@@ -181,6 +219,53 @@ export default async function RecruitmentOverviewPage({
           </Link>
         ))}
       </nav>
+
+      {showChecklist ? (
+        <RefPanel title="Finish setting up recruitment" titleId="readiness-heading">
+          <ol
+            aria-label="Recruitment setup"
+            className="flex flex-col divide-y divide-[rgba(18,107,103,0.10)] px-[5px] pb-1"
+          >
+            {readiness.steps.map((step, index) => (
+              <li
+                key={step.key}
+                className="flex flex-col gap-1 py-2.5 text-[14px] text-slate-700 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold",
+                      step.done
+                        ? "border-chelth-teal-dark bg-chelth-teal-dark text-white"
+                        : "border-chelth-border bg-white text-slate-600",
+                    )}
+                  >
+                    {step.done ? "✓" : index + 1}
+                  </span>
+                  <span>{READINESS_STEP_LABELS[step.key]}</span>
+                  <span className="sr-only">{step.done ? "(done)" : "(to do)"}</span>
+                </span>
+                {step.done ? (
+                  <RefChip
+                    tone="success"
+                    className="ml-[34px] self-start font-normal sm:ml-0 sm:self-auto"
+                  >
+                    Done
+                  </RefChip>
+                ) : (
+                  <Link
+                    href={readinessHref(step.key)}
+                    className="ml-[34px] inline-flex min-h-11 shrink-0 items-center font-medium text-primary underline underline-offset-4 sm:ml-0 sm:min-h-9"
+                  >
+                    {READINESS_ACTIONS[step.key]}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </RefPanel>
+      ) : null}
 
       {attention.length > 0 ? (
         <section

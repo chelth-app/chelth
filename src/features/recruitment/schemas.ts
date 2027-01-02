@@ -114,6 +114,8 @@ export const savePageSchema = z.object({
 export const setPublishedSchema = z.object({
   organisationId,
   published: z.enum(["true", "false"]).transform((value) => value === "true"),
+  /** Unpublishing: the number of accepting openings the administrator was shown. */
+  confirmAffected: z.coerce.number().int().min(0).optional(),
 });
 
 export const saveRetentionSchema = z.object({
@@ -192,6 +194,8 @@ export const setJobStatusSchema = z.object({
   organisationId,
   jobId: z.uuid(),
   status: z.enum(JOB_STATUSES),
+  /** Publishing is confirmed explicitly in the publish dialog (P0-REC-UX2). */
+  confirmPublish: z.literal("true").optional(),
 });
 
 export const transitionSchema = z.object({

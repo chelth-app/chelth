@@ -10024,6 +10024,14 @@ export type Database = {
           object_path: string
         }[]
       }
+      recruitment_confirm_page_publication: {
+        Args: {
+          p_expected_affected: number
+          p_organisation_id: string
+          p_published: boolean
+        }
+        Returns: undefined
+      }
       recruitment_document_scan_health: {
         Args: never
         Returns: {
